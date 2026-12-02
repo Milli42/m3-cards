@@ -45,13 +45,22 @@ export async function sendBlindCommand(
   await hass.callService("cover", command, command === "set_cover_position" ? { position } : {}, { entity_id: id });
 }
 
-export async function openRoomBlinds(hass: HomeAssistant, ids: string[]): Promise<void> {
-  const entity_id = [...new Set(ids)].filter((id) => {
-    const entity = hass.states[id];
-    if (!id.startsWith("cover.") || !available(entity) || !canControlBlind(entity, "open_cover") || entity.state === "opening") return false;
-    if (entity.state === "closing") return true;
-    const { position } = blindStatus(entity);
-    return position === undefined ? entity.state !== "open" : position < 100;
-  });
-  if (entity_id.length) await hass.callService("cover", "open_cover", {}, { entity_id });
+function fullyClosed(entity: HassEntity): boolean {
+  return entity.state === "closed" && (blindStatus(entity).position ?? 0) === 0;
+}
+
+export function roomBlindAction(states: HomeAssistant["states"], ids: string[]) {
+  const covers = [...new Set(ids)].filter((id) => id.startsWith("cover."));
+  const active = covers.filter((id) => available(states[id]) && !fullyClosed(states[id]));
+  if (!active.length && !covers.every((id) => available(states[id]) && fullyClosed(states[id]))) return undefined;
+
+  const service = active.length ? "close_cover" : "open_cover";
+  const entity_id = (active.length ? active : covers).filter((id) =>
+    canControlBlind(states[id], service) && states[id].state !== "closing");
+  return entity_id.length ? { service, entity_id } : undefined;
+}
+
+export async function toggleRoomBlinds(hass: HomeAssistant, ids: string[]): Promise<void> {
+  const action = roomBlindAction(hass.states, ids);
+  if (action) await hass.callService("cover", action.service, {}, { entity_id: action.entity_id });
 }

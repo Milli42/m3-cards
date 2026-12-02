@@ -5,7 +5,7 @@ import { CARD_VERSION, DEFAULT_COVER_ACCENT, DEFAULT_LIGHTS_OVERVIEW_RADIUS, LIG
 import { localize, type TranslationKey } from "./localize";
 import { shouldAnimate } from "./shared/animation";
 import { binaryOverviewStyles } from "./shared/binary-overview-styles";
-import { blindStatus, canControlBlind, openRoomBlinds, sendBlindCommand, type BlindCommand } from "./shared/blind-controls";
+import { blindStatus, canControlBlind, roomBlindAction, sendBlindCommand, toggleRoomBlinds, type BlindCommand } from "./shared/blind-controls";
 import { cardHeaderStyles, renderCardHeader } from "./shared/card-header";
 import { buildCssVars, foregroundOn, resolveCommonColors, resolveThemeColor, tintOn } from "./shared/color-config";
 import { stampVersion } from "./shared/config-migration";
@@ -134,13 +134,13 @@ export class M3BlindsOverviewCard extends TemplatedCard(LitElement) implements L
     this._pressStart = undefined;
   }
 
-  private async _openRoom(tile: Tile): Promise<void> {
+  private async _toggleRoom(tile: Tile): Promise<void> {
     if (!this.hass || this._popup) return;
     const config = this._config;
     this._roomCommandFailed = undefined;
     try {
       const matchesState = buildStatePredicate(this.hass, config);
-      await openRoomBlinds(this.hass, tile.covers.map((cover) => cover.id).filter(matchesState));
+      await toggleRoomBlinds(this.hass, tile.covers.map((cover) => cover.id).filter(matchesState));
     } catch {
       if (this._config === config) this._roomCommandFailed = tile.key;
     }
@@ -235,17 +235,19 @@ export class M3BlindsOverviewCard extends TemplatedCard(LitElement) implements L
       <button type="button" class="room-tile" style=${style}
         aria-label=${ariaLabel} title=${ariaLabel} aria-haspopup="dialog" @click=${showControls}>${contents}</button>`;
 
-    const openLabel = this._t("blinds_overview_open_room").replace("{room}", tile.name);
+    const action = roomBlindAction(this.hass?.states ?? {}, tile.covers.map((item) => item.id));
+    const actionLabel = this._t(action?.service === "close_cover" ? "blinds_overview_close_room" :
+      action ? "blinds_overview_open_room" : "blinds_overview_no_room_action").replace("{room}", tile.name);
     const controlsLabel = this._t("blinds_overview_room_controls").replace("{room}", tile.name);
     const gesture = this._gesture.listeners({
-      onTap: () => this._openRoom(tile),
+      onTap: () => this._toggleRoom(tile),
       onHold: () => popup(this._pressStart?.opener),
       onPressChange: (pressed) => { this._pressedKey = pressed ? tile.key : undefined; },
     });
     return html`
       <div class="room-actions">
         <button type="button" class="room-tile room-open ${this._pressedKey === tile.key ? "pressed" : ""}" style=${style}
-          aria-label=${`${openLabel}. ${label}`} title=${`${openLabel} · ${this._t("blinds_overview_hold_hint")}`}
+          aria-label=${`${actionLabel}. ${label}`} title=${`${actionLabel} · ${this._t("blinds_overview_hold_hint")}`}
           @pointerdown=${(event: PointerEvent) => {
             if (!event.isPrimary || event.button !== 0) return;
             this._pressStart = { x: event.clientX, y: event.clientY, opener: event.currentTarget as HTMLElement };
@@ -264,7 +266,7 @@ export class M3BlindsOverviewCard extends TemplatedCard(LitElement) implements L
           @pointercancel=${() => this._cancelPress()}
           @pointerleave=${(event: PointerEvent) => { if (event.pointerType === "mouse") this._cancelPress(); }}
           @contextmenu=${gesture["@contextmenu"]}
-          @click=${(event: MouseEvent) => { if (event.detail === 0) this._openRoom(tile); }}>${contents}</button>
+          @click=${(event: MouseEvent) => { if (event.detail === 0) this._toggleRoom(tile); }}>${contents}</button>
         <button type="button" class="room-controls" aria-label=${controlsLabel} title=${controlsLabel}
           aria-haspopup="dialog" @click=${showControls}><ha-icon icon="mdi:tune-variant"></ha-icon></button>
         ${this._roomCommandFailed === tile.key ? html`<div class="blind-status room-error" role="alert">${this._t("blinds_overview_command_failed")}</div>` : nothing}

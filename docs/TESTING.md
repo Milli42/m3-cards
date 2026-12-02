@@ -821,7 +821,8 @@ einer entscheidet, was ein Raum **zeigt**, der andere, was ein Tippen
 | --- | --- | --- |
 | Erkennung | Jalousie, Rollo ohne Bereich und Garagentor; keine Entitätsliste | Jalousie und Rollo erscheinen; das Garagentor nicht |
 | Auswahl | `include_entities` auf ein Cover ohne Geräteklasse setzen | Nur das ausgewählte Cover erscheint |
-| Bereiche | Auf eine Bereichskachel tippen, dann gedrückt halten oder das Steuersymbol wählen | Tippen öffnet nur die Jalousien des Bereichs; Halten und das Steuersymbol öffnen die Einzelsteuerung, ohne die Jalousien zu bewegen |
+| Bereiche | Mit einer teilweise offenen Jalousie auf die Bereichskachel tippen; erneut tippen, sobald alle geschlossen sind | Erst schließen die offenen Jalousien des Bereichs, dann öffnen alle. Ist eine Jalousie nicht verfügbar, öffnet die Gruppe nicht |
+| Einzelsteuerung | Bereichskachel gedrückt halten oder das Steuersymbol wählen | Der Dialog öffnet sich, ohne die Jalousien zu bewegen |
 | Einzelansicht | `view: entities` ausprobieren | Einzelkacheln zeigen Zustand und Position; Tippen öffnet die Einzelsteuerung |
 | Bedienelemente | Öffnen, Stoppen, Schließen und Position auf einem Matter-Cover testen | Nur unterstützte Dienste werden auf dem gewählten Cover ausgeführt; die Kachel folgt dem gemeldeten Zustand |
 | Nicht verfügbar | Ein Gerät offline nehmen und den Dialog öffnen | Keine Bedienelemente und keine veraltete Position für das betreffende Gerät |

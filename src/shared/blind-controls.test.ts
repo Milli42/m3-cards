@@ -48,26 +48,40 @@ describe("blind controls", () => {
     expect(callService).not.toHaveBeenCalled();
   });
 
-  it("opens only eligible covers in the tapped room in one call", async () => {
-    expect(controls).toHaveProperty("openRoomBlinds");
+  it("closes a partially open blind instead of opening a mixed room", async () => {
     const callService = vi.fn().mockResolvedValue(undefined);
     const hass = { callService, states: {
       "cover.left": cover("open", 15, 42),
       "cover.right": cover("closed", 3, 0),
-      "cover.full": cover("open", 15, 100),
       "cover.moving": cover("opening", 15, 25),
+      "cover.already_closing": cover("closing", 15, 35),
       "cover.offline": cover("unavailable", 15, 10),
-      "cover.fixed": cover("closed", 2),
       "cover.other_room": cover("closed", 3),
     } } as unknown as HomeAssistant;
-    await controls.openRoomBlinds(hass, ["cover.left", "cover.right", "cover.left", "cover.full", "cover.moving", "cover.offline", "cover.fixed", "cover.missing"]);
+    await controls.toggleRoomBlinds(hass, ["cover.left", "cover.right", "cover.left", "cover.moving", "cover.already_closing", "cover.offline"]);
+    expect(callService.mock.calls).toEqual([["cover", "close_cover", {}, { entity_id: ["cover.left", "cover.moving"] }]]);
+  });
+
+  it("opens all supported blinds only when the room is fully closed", async () => {
+    const callService = vi.fn().mockResolvedValue(undefined);
+    const hass = { callService, states: {
+      "cover.left": cover("closed", 15, 0),
+      "cover.right": cover("closed", 3),
+      "cover.no_open": cover("closed", 2),
+    } } as unknown as HomeAssistant;
+    await controls.toggleRoomBlinds(hass, ["cover.left", "cover.right", "cover.no_open"]);
     expect(callService.mock.calls).toEqual([["cover", "open_cover", {}, { entity_id: ["cover.left", "cover.right"] }]]);
   });
 
-  it("makes no service call when nothing in the room needs opening", async () => {
+  it("does not open if another blind is offline or still closing", async () => {
     const callService = vi.fn();
-    const hass = { callService, states: { "cover.left": cover("open", 3) } } as unknown as HomeAssistant;
-    await controls.openRoomBlinds(hass, ["cover.left"]);
+    const hass = { callService, states: {
+      "cover.left": cover("closed", 3),
+      "cover.right": cover("unavailable", 15, 0),
+    } } as unknown as HomeAssistant;
+    await controls.toggleRoomBlinds(hass, ["cover.left", "cover.right"]);
+    hass.states["cover.right"] = cover("closing", 15, 0);
+    await controls.toggleRoomBlinds(hass, ["cover.left", "cover.right"]);
     expect(callService).not.toHaveBeenCalled();
   });
 });

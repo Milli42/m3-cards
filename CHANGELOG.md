@@ -17,6 +17,14 @@ Versionierung folgt [SemVer](https://semver.org/lang/de/).
   first touch movement. They follow the finger until release; vertical swipes
   still scroll without changing the value.
 
+## [2.24.1] – 2026-12-02
+
+### Fixed
+
+- **Blinds Overview** room taps now close any open blinds, or open the group
+  only when all blinds are closed. Holding still opens individual controls
+  without moving the blinds.
+
 ## [2.24.0] – 2026-12-02
 
 ### Added

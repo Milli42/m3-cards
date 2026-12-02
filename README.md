@@ -5697,7 +5697,7 @@ rooms:
 
 ## M3 Blinds Overview Card
 
-See your blinds at a glance, grouped by Home Assistant area or shown as individual tiles. In the default room view, tap a room tile to open its blinds; tapping never closes them. Press and hold the tile, or use its controls icon, to open a popup for individual blinds without moving them. In individual view, tapping a blind opens its controls directly.
+See your blinds at a glance, grouped by Home Assistant area or shown as individual tiles. In the default room view, tap a room tile to close its blinds if any are open, even partly, or open them if they all report closed. A room with an unavailable blind will not open as a group until all its blinds report closed. Press and hold the tile, or use its controls icon, to open a popup for individual blinds without moving them. In individual view, tapping a blind opens its controls directly.
 
 The popup offers Open, Stop, Close, and a position slider only when the selected cover supports them. The slider also needs a reported position. Home Assistant uses `0%` for fully closed and `100%` for fully open.
 
