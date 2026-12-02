@@ -13,6 +13,7 @@ body:
         - Aquarium (m3-aquarium-card)
         - Availability (m3-availability-card)
         - Battery (m3-battery-card)
+        - Blinds Overview (m3-blinds-overview-card)
         - Button (m3-button-card)
         - Calendar (m3-calendar-card)
         - Check-in (m3-checkin-card)

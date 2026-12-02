@@ -815,6 +815,18 @@ einer entscheidet, was ein Raum **zeigt**, der andere, was ein Tippen
 | Helligkeit per Touch ziehen | Auf dem Handy in `view: entities` mit `show_brightness_slider: true` und im Raum-Popup auf der Helligkeitsleiste beginnen, waagerecht über mehrere Zwischenpositionen ziehen und loslassen | Der Balken folgt dem Finger bis zum Loslassen, und die Lampe übernimmt den Endwert. Ein senkrechter Wisch auf dem Regler ändert die Helligkeit nicht |
 | Leerer Zustand | Filter so setzen, dass nichts übrig bleibt | Hinweistext statt leerem Raster |
 
+## M3 Blinds Overview Card
+
+| Test | Einstellung / Aktion | Erwartung |
+| --- | --- | --- |
+| Erkennung | Jalousie, Rollo ohne Bereich und Garagentor; keine Entitätsliste | Jalousie und Rollo erscheinen; das Garagentor nicht |
+| Auswahl | `include_entities` auf ein Cover ohne Geräteklasse setzen | Nur das ausgewählte Cover erscheint |
+| Bereiche | Auf eine Bereichskachel tippen, dann gedrückt halten oder das Steuersymbol wählen | Tippen öffnet nur die Jalousien des Bereichs; Halten und das Steuersymbol öffnen die Einzelsteuerung, ohne die Jalousien zu bewegen |
+| Einzelansicht | `view: entities` ausprobieren | Einzelkacheln zeigen Zustand und Position; Tippen öffnet die Einzelsteuerung |
+| Bedienelemente | Öffnen, Stoppen, Schließen und Position auf einem Matter-Cover testen | Nur unterstützte Dienste werden auf dem gewählten Cover ausgeführt; die Kachel folgt dem gemeldeten Zustand |
+| Nicht verfügbar | Ein Gerät offline nehmen und den Dialog öffnen | Keine Bedienelemente und keine veraltete Position für das betreffende Gerät |
+| Bedienbarkeit | Schmale Ansicht, Tab, Enter und Escape | Kein horizontaler Überlauf; Dialog lässt sich ohne Maus öffnen und schließen |
+
 ## M3 Chip Buttons Card
 
 | Test | Schritte | Erwartung |

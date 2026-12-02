@@ -223,6 +223,52 @@ export async function discoverOpeningEntities(
   return preferOpeningCovers(ids, (id) => registries.entryByEntityId.get(id)?.device_id);
 }
 
+export interface DiscoveredBlindRoom {
+  areaId?: string;
+  name?: string;
+  icon?: string;
+  entities: string[];
+}
+
+const BLIND_CLASSES = new Set(["blind", "shade", "shutter", "curtain"]);
+
+export function blindCandidateIds(hass: HomeAssistant, filter: EntityFilterConfig): string[] {
+  const named = new Set(filter.include_entities);
+  return Object.keys(hass.states).filter((id) => id.startsWith("cover.") && (
+    named.size ? named.has(id) : BLIND_CLASSES.has(hass.states[id].attributes.device_class)
+  ));
+}
+
+export async function discoverBlindRooms(
+  hass: HomeAssistant, filter: EntityFilterConfig,
+): Promise<DiscoveredBlindRoom[]> {
+  const candidates = blindCandidateIds(hass, filter);
+  if (!candidates.length) return [];
+  const registry = await getRegistries(hass).catch((error) => {
+    if (!filter.include_entities?.length || filter.include_area?.length || filter.exclude_area?.length ||
+        filter.include_labels?.length || filter.exclude_labels?.length) throw error;
+    return undefined;
+  });
+  const named = new Set(filter.include_entities);
+  const matches = buildEntityFilterPredicate(filter);
+  const rooms = new Map<string | undefined, DiscoveredBlindRoom>();
+  for (const id of candidates.sort()) {
+    const entry = registry?.entryByEntityId.get(id);
+    if (!named.has(id) && isHiddenEntity(hass, id, entry)) continue;
+    const device = entry?.device_id ? registry?.deviceById.get(entry.device_id) : undefined;
+    const areaId = entry?.area_id ?? device?.area_id ?? undefined;
+    if (!matches({ entityId: id, areaId, labels: [...(entry?.labels ?? []), ...(device?.labels ?? [])] })) continue;
+    let room = rooms.get(areaId);
+    if (!room) {
+      const area = areaId ? registry?.areaById.get(areaId) : undefined;
+      room = areaId ? { areaId, name: area?.name ?? areaId, icon: area?.icon ?? undefined, entities: [] } : { entities: [] };
+      rooms.set(areaId, room);
+    }
+    room.entities.push(id);
+  }
+  return [...rooms.values()];
+}
+
 export async function deduplicateOpeningEntities(
   hass: HomeAssistant,
   ids: string[],

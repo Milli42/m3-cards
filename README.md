@@ -9,7 +9,7 @@
 Material 3–inspired, native Lovelace cards for Home Assistant — built with
 TypeScript + [Lit](https://lit.dev), **without** any dependency on
 `button-card`, `card-mod`, `mod-card`, or `stack-in-card`. A single bundle
-(`m3-cards.js`) registers **60 cards**, all sharing one design language.
+(`m3-cards.js`) registers **61 cards**, all sharing one design language.
 
 <p align="center">
   <a href="https://github.com/j0sp0r/m3-cards/releases/tag/v2.9.0"><img src="docs/images/release-2.9.jpg" alt="What's new in 2.9: the energy usage card, the tariff card, the availability card and the needle gauge" width="880"></a>
@@ -62,6 +62,7 @@ card links to its full documentation further down.
 | [Cover](#m3-cover-card) | `m3-cover-card` | Blinds/shutters that adapt to the device's capabilities, plus a group mode |
 | [Lights Overview](#m3-lights-overview-card) | `m3-lights-overview-card` | Every light grouped by area, with separate display and toggle filters |
 | [Switches Overview](#m3-switches-overview-card) | `m3-switches-overview-card` | Switches, input booleans, and optional media players grouped by area, with individual controls in a room popup |
+| [Blinds Overview](#m3-blinds-overview-card) | `m3-blinds-overview-card` | Area or individual blind tiles with live positions and cover controls in a popup |
 | [Chip Buttons](#m3-chip-buttons-card) | `m3-chip-buttons-card` | A row of compact entity pills, each with its own actions |
 
 ### 🚪 Presence & safety
@@ -5693,6 +5694,35 @@ rooms:
 | `animation` | string | `auto` | Choose `auto`, `on`, or `off` |
 
 </details>
+
+## M3 Blinds Overview Card
+
+See your blinds at a glance, grouped by Home Assistant area or shown as individual tiles. In the default room view, tap a room tile to open its blinds; tapping never closes them. Press and hold the tile, or use its controls icon, to open a popup for individual blinds without moving them. In individual view, tapping a blind opens its controls directly.
+
+The popup offers Open, Stop, Close, and a position slider only when the selected cover supports them. The slider also needs a reported position. Home Assistant uses `0%` for fully closed and `100%` for fully open.
+
+```yaml
+type: custom:m3-blinds-overview-card
+```
+
+Automatic discovery includes visible `cover` entities with the `blind`, `shade`, `shutter`, or `curtain` device class. Covers without an area are grouped under **No area**. Use the visual editor's cover picker or `include_entities` to limit the list, including a Matter cover that has no window-covering device class.
+
+```yaml
+type: custom:m3-blinds-overview-card
+name: Kitchen Blinds
+include_entities:
+  - cover.kitchen_blind
+```
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `view` | `rooms` | `rooms` groups by area; `entities` shows one tile per blind. |
+| `include_entities`, `exclude_entities` | — | Allow or exclude selected `cover` IDs. An empty allow list restores automatic discovery. |
+| `include_area`, `exclude_area` | — | Filter by Home Assistant area IDs. |
+| `include_labels`, `exclude_labels` | — | Filter by entity or device label IDs. |
+| `include_state`, `exclude_state` | — | Filter by raw Home Assistant state, e.g. `open` or `unavailable` (YAML). |
+| `name`, `icon`, `show_header` | `Blinds Overview`, blinds icon, `true` | Header appearance. |
+| `glass_background`, `card_background`, `accent_color`, `text_color`, `secondary_text_color`, `radius`, `corners`, `animation` | — | Standard card appearance options. |
 
 ## M3 Chip Buttons Card
 

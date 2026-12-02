@@ -50,7 +50,7 @@ export function syncPopupCardElement<Config>(params: {
 // Opens/closes the native <dialog> to match `open`. Call from the host's
 // updated() once its popup-tile state has changed — showModal()/close() throw
 // if called while already in that state, hence the guards.
-export function syncDialogOpenState(dialog: HTMLDialogElement | null | undefined, open: boolean): void {
+export function syncDialogOpenState(dialog: HTMLDialogElement | null | undefined, open: boolean, opener?: HTMLElement): void {
   if (!dialog) return;
   if (open && !dialog.open) {
     // A <dialog> returns focus on close to whatever had it when it opened, and
@@ -59,7 +59,8 @@ export function syncDialogOpenState(dialog: HTMLDialogElement | null | undefined
     // The element the finger hit, not the card around it — otherwise closing
     // the dialog scrolls the card's top edge into view and moves the page by
     // the card's own height.
-    if (host) anchorFocus(anchorTarget(host));
+    if (opener?.isConnected) anchorFocus(opener);
+    else if (host) anchorFocus(anchorTarget(host));
     dialog.showModal();
   }
   if (!open && dialog.open) dialog.close();
@@ -79,7 +80,7 @@ export function renderPopupDialog(params: {
   size?: PopupSize;
 }): TemplateResult {
   return html`
-    <dialog data-size=${params.size ?? "normal"} @close=${params.onClose} @click=${params.onBackdropClick}>
+    <dialog data-size=${params.size ?? "normal"} aria-label=${params.title || nothing} @close=${params.onClose} @click=${params.onBackdropClick}>
       <div class="popup-chrome">
         <div class="popup-topbar ${params.title ? "has-title" : ""}">
           ${params.title ? html`<h2 class="popup-title">${params.title}</h2>` : nothing}

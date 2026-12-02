@@ -3562,6 +3562,23 @@ export interface M3SwitchesOverviewCardConfig extends EntityFilterConfig {
   card_version?: string;
 }
 
+export interface M3BlindsOverviewCardConfig extends EntityFilterConfig {
+  type: string;
+  view?: LightsOverviewView;
+  name?: string;
+  icon?: string;
+  show_header?: boolean;
+  accent_color?: string;
+  text_color?: string;
+  secondary_text_color?: string;
+  card_background?: string;
+  animation?: "auto" | "on" | "off";
+  glass_background?: boolean;
+  radius?: number;
+  corners?: CornerRadiusConfig;
+  card_version?: string;
+}
+
 export interface M3GroupCardConfig {
   type: string;
   cards: LovelaceCardConfig[];

@@ -17,6 +17,13 @@ Versionierung folgt [SemVer](https://semver.org/lang/de/).
   first touch movement. They follow the finger until release; vertical swipes
   still scroll without changing the value.
 
+## [2.24.0] – 2026-12-02
+
+### Added
+
+- **Blinds Overview** adds a dedicated grid for window coverings: tap to open
+  a room's blinds, or hold for individual controls.
+
 ## [2.23.0] – 2026-11-24
 
 ### Added

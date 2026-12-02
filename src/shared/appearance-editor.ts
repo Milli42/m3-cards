@@ -106,6 +106,7 @@ export const NO_DETAIL_CARDS: ReadonlySet<string> = new Set([
   "m3-popup-card",
   "m3-progress-card",
   "m3-switches-overview-card",
+  "m3-blinds-overview-card",
   "m3-time-card",
   "m3-todo-card",
 ]);
