@@ -569,9 +569,8 @@ based on its own content. Two options:
 A compact companion card to the full climate card: icon tile + on/off
 button on top, name + "current temperature · mode" below that, a
 minus/target-temperature/plus stepper at the bottom (two numbers instead of
-one when the thermostat holds a heat/cool band). No preset, sensor, or
-mode-row support — in exchange, two tiles comfortably fit side by side on a
-phone screen.
+one when the thermostat holds a heat/cool band). Two tiles comfortably fit side
+by side on a phone screen.
 
 <img src="docs/images/climate-card-mini.png" alt="Climate Card Mini" width="440">
 
@@ -587,6 +586,32 @@ mode_colors:
   heat: "#e57368"
   cool: "#6ba7dc"
 ```
+
+### Power-on mode and default temperatures
+
+In the card editor, open **Thermostat defaults**. Set **Power-on mode** to
+Heat, Cool, or Auto and optionally fill in that mode’s setpoint. For example,
+to turn an Ecobee back on in Heat at 67 °F:
+
+```yaml
+type: custom:m3-climate-card-mini
+entity: climate.bedroom
+power_on_mode: heat
+heat_temperature: 67
+```
+
+With a default configured, tap the status line on the Mini to pick a supported
+mode. The card applies the chosen mode’s configured setpoint when you switch
+using that picker or turn on with a supported **Power-on mode**. Changes made
+in Home Assistant’s more-info dialog, an automation, or on the thermostat do
+not trigger these card defaults. Setpoint changes use the thermostat’s normal
+hold behavior.
+
+Auto prefers Home Assistant’s `heat_cool` mode (the Ecobee’s Auto). If the
+thermostat only advertises `auto`, the card selects it without sending a band.
+To override a `heat_cool` band, set both Auto temperatures and leave at least
+the thermostat’s required gap between them. Leave temperatures blank to let
+the thermostat choose them. All values use Home Assistant’s temperature unit.
 
 ### The humidity is off until you ask for it
 
@@ -612,6 +637,9 @@ enough. An unavailable sensor drops the segment rather than printing a dash.
 | `name` | string | entity `friendly_name` | Displayed name |
 | `icon` | string | `mdi:radiator` (heating only) / `mdi:air-conditioner` | Icon in the icon tile |
 | `temperature_step` | positive number | the thermostat's step, or `0.5` if unspecified | Optional YAML-only override for `−` / `+`, in Home Assistant's temperature unit. Set `temperature_step: 1` for an Ecobee that only accepts whole °F setpoints. |
+| `power_on_mode` | `heat`, `cool`, `auto` | thermostat default | Mode to try when turning on. If not supported, use the thermostat's usual power toggle. |
+| `heat_temperature` / `cool_temperature` | number | – | Optional single setpoint when entering Heat / Cool from the card. |
+| `auto_heat_temperature` / `auto_cool_temperature` | number | – | Optional lower / upper setpoint pair when entering Heat/Cool from the card. Both must be valid for the card to send the pair. |
 | `show_humidity` | boolean | `false` | Add the humidity to the status line, next to the temperature |
 | `humidity_sensor` | string | – | Where that humidity comes from. Most thermostats report none of their own, so this is usually the room's sensor. Setting it turns the reading on by itself |
 | `glass_background` | boolean | `true` | Frosted glass background (off for solid themes) |
@@ -667,10 +695,11 @@ integrations then reset it. A bound the thermostat has not reported, or an
 unavailable entity, shows `–` and disables the buttons — exactly as a missing
 single setpoint does.
 
-The on/off button calls `homeassistant.toggle` on the entity. Tapping the
-icon tile, the name/status, or the target-temperature display opens the
-more-info dialog. With a band the two numbers select instead of opening it;
-the icon tile and the name/status still do.
+Without a supported power-on override, the on/off button calls
+`homeassistant.toggle`. The icon tile, name, and single target-temperature
+display open more-info. With a band, tapping one of the two targets selects
+that bound instead. The status line opens more-info unless the mode picker
+is enabled by configuring a thermostat default.
 
 </details>
 

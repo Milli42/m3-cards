@@ -31,6 +31,8 @@ import {
   nudgeRange,
   setTargetRange,
   setTargetTemperature,
+  supportsRange,
+  CLIMATE_SUPPORT_TARGET,
   type ClimateTarget,
   type TargetBound,
 } from "./shared/climate-target";
@@ -54,6 +56,7 @@ export class M3ClimateCardMini extends TemplatedCard(LitElement) implements Love
   // one that is lit. Purely a view state: nothing is written to the config,
   // and a card that never sees a band never uses it.
   @state() private _bound: TargetBound = "low";
+  @state() private _changingMode = false;
 
   public static async getConfigElement(): Promise<LovelaceCardEditor> {
     await import("./m3-climate-card-mini-editor");
@@ -165,11 +168,76 @@ export class M3ClimateCardMini extends TemplatedCard(LitElement) implements Love
     openEntityDetail(this, entityId);
   }
 
-  private _handlePowerToggle(unavailable: boolean): void {
-    if (unavailable || !this.hass || !this._config) return;
-    this.hass.callService("homeassistant", "toggle", {
-      entity_id: this._config.entity,
-    });
+  private _handlePowerToggle(): Promise<void> | undefined {
+    if (this._changingMode || !this.hass || !this._config) return;
+    const entityId = this._config.entity;
+    const entity = this.hass.states[entityId];
+    if (!entity || entity.state === "unavailable" || entity.state === "unknown") return;
+    const modes = entity.attributes.hvac_modes;
+    const preference = this._config.power_on_mode;
+    if (entity.state === "off" && (preference === "heat" || preference === "cool" || preference === "auto") && Array.isArray(modes)) {
+      const mode = preference === "auto" && modes.includes("heat_cool") ? "heat_cool" : preference;
+      if (modes.includes(mode)) return this._changeMode(mode);
+    }
+    this.hass.callService("homeassistant", "toggle", { entity_id: entityId });
+  }
+
+  private async _changeMode(mode: string): Promise<void> {
+    const hass = this.hass;
+    const config = this._config;
+    const entity = config && hass?.states[config.entity];
+    if (this._changingMode || !hass || !config || !entity ||
+        [mode, "unknown", "unavailable"].includes(entity.state)) return;
+    const attrs = entity.attributes;
+    if (!Array.isArray(attrs.hvac_modes) || !attrs.hvac_modes.includes(mode)) return;
+
+    const { entity: entityId } = config;
+    const validTemp = (value: unknown): value is number =>
+      typeof value === "number" && Number.isFinite(value) &&
+      value >= (attrs.min_temp ?? -Infinity) && value <= (attrs.max_temp ?? Infinity);
+    const single = mode === "heat" ? config.heat_temperature : mode === "cool" ? config.cool_temperature : undefined;
+    const low = config.auto_heat_temperature;
+    const high = config.auto_cool_temperature;
+
+    this._changingMode = true;
+    try {
+      // Ecobee interprets setpoints using its current mode, not a mode field
+      // on set_temperature. Let HA finish the mode service first.
+      await hass.callService("climate", "set_hvac_mode", { entity_id: entityId, hvac_mode: mode });
+      if (this._config?.entity !== entityId) return;
+      if (mode === "heat_cool" && supportsRange(attrs) && validTemp(low) && validTemp(high) && low < high) {
+        await hass.callService("climate", "set_temperature", { entity_id: entityId, target_temp_low: low, target_temp_high: high });
+      } else if ((attrs.supported_features & CLIMATE_SUPPORT_TARGET) && validTemp(single)) {
+        await hass.callService("climate", "set_temperature", { entity_id: entityId, temperature: single });
+      }
+    } catch (error) {
+      console.warn("M3 Climate Card Mini: could not change HVAC mode or setpoint", error);
+    } finally {
+      this._changingMode = false;
+    }
+  }
+
+  private _renderModePicker(modes: string[], currentMode: string, statusText: string) {
+    return html`
+      <div class="mode-control" title=${statusText}>
+        <span class="status">${statusText}</span>
+        <ha-icon icon="mdi:chevron-down" aria-hidden="true"></ha-icon>
+        <select
+          class="mode-select"
+          aria-label=${this._t("editor_mini_hvac_mode")}
+          ?disabled=${this._changingMode}
+          @change=${(event: Event) => {
+            const select = event.currentTarget as HTMLSelectElement;
+            const mode = select.value;
+            select.value = currentMode;
+            return this._changeMode(mode);
+          }}
+        >
+          ${!modes.includes(currentMode) ? html`<option .value=${currentMode} .selected=${true} disabled>${this._t(currentMode as TranslationKey)}</option>` : nothing}
+          ${modes.map((mode) => html`<option .value=${mode} .selected=${mode === currentMode}>${this._t(mode as TranslationKey)}</option>`)}
+        </select>
+      </div>
+    `;
   }
 
   private _handleStep(
@@ -439,6 +507,10 @@ export class M3ClimateCardMini extends TemplatedCard(LitElement) implements Love
     // The mode goes last, so the line reads as "what it is, then what it is
     // doing" however many readings there turn out to be.
     const statusText = !unavailable && readings.length ? `${readings.join(" · ")} · ${modeLabel}` : modeLabel;
+    const cfg = this._config;
+    const showModePicker = !unavailable && hvacModesRaw.length > 1 &&
+      [cfg.power_on_mode, cfg.heat_temperature, cfg.cool_temperature, cfg.auto_heat_temperature, cfg.auto_cool_temperature]
+        .some((value) => value != null);
 
     // The attributes decide the shape of the target, not the mode: in
     // heat/cool a thermostat carries `target_temp_low` and `target_temp_high`
@@ -466,7 +538,7 @@ export class M3ClimateCardMini extends TemplatedCard(LitElement) implements Love
           class="card-inner ${glassCardClass(this._config.glass_background)} ${animClass}"
           style=${`border-radius: ${radius};`}
         >
-          <div class="header">
+          <div class="header ${showModePicker ? "with-mode-picker" : ""}">
             <div
               class="icon-swatch ${active ? "active" : ""}"
               role="button"
@@ -479,24 +551,25 @@ export class M3ClimateCardMini extends TemplatedCard(LitElement) implements Love
             >
               <ha-icon icon=${icon}></ha-icon>
             </div>
-            <div
-              class="text-block"
-              role="button"
-              tabindex="0"
-              aria-label=${name}
-              @click=${() => this._fireMoreInfo(this._config?.entity)}
-              @keydown=${activateOnKey(() =>
-                this._fireMoreInfo(this._config?.entity),
-              )}
-            >
-              <div class="name">${name}</div>
-              <div class="status">${statusText}</div>
+            <div class="text-block">
+              <div
+                class="details"
+                role="button"
+                tabindex="0"
+                aria-label=${name}
+                @click=${() => this._fireMoreInfo(this._config?.entity)}
+                @keydown=${activateOnKey(() => this._fireMoreInfo(this._config?.entity))}
+              >
+                <div class="name">${name}</div>
+                ${showModePicker ? nothing : html`<div class="status">${statusText}</div>`}
+              </div>
+              ${showModePicker ? this._renderModePicker(hvacModesRaw, currentMode, statusText) : nothing}
             </div>
             <button
               class="power-btn ${active ? "active" : ""}"
-              ?disabled=${dimUnavailable}
+              ?disabled=${unavailable || this._changingMode}
               aria-label="mdi:power"
-              @click=${() => this._handlePowerToggle(dimUnavailable)}
+              @click=${() => this._handlePowerToggle()}
             >
               <ha-icon icon="mdi:power"></ha-icon>
             </button>
@@ -506,7 +579,7 @@ export class M3ClimateCardMini extends TemplatedCard(LitElement) implements Love
             target,
             { step, min: minTemp, max: maxTemp },
             unavailable,
-            dimUnavailable,
+            dimUnavailable || this._changingMode,
           )}
         </div>
       </ha-card>
@@ -583,7 +656,8 @@ export class M3ClimateCardMini extends TemplatedCard(LitElement) implements Love
     }
 
     .icon-swatch:focus-visible,
-    .text-block:focus-visible,
+    .details:focus-visible,
+    .mode-control:focus-within,
     .stepper-value:focus-visible {
       outline: 2px solid var(--m3-icon-active-color, var(--primary-color));
       outline-offset: 2px;
@@ -638,11 +712,37 @@ export class M3ClimateCardMini extends TemplatedCard(LitElement) implements Love
 
     .text-block {
       grid-area: text;
+      min-width: 0;
+    }
+
+    .details {
       display: flex;
       flex-direction: column;
       gap: 2px;
       cursor: pointer;
-      min-width: 0;
+    }
+
+    .mode-control {
+      position: relative;
+      display: flex;
+      align-items: center;
+      gap: 2px;
+      margin-top: 2px;
+      color: var(--primary-text-color);
+    }
+
+    .mode-control ha-icon {
+      --mdc-icon-size: 14px;
+      flex: none;
+    }
+
+    .mode-select {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      opacity: 0;
+      cursor: pointer;
     }
 
     .name {
@@ -807,6 +907,31 @@ export class M3ClimateCardMini extends TemplatedCard(LitElement) implements Love
 
       .icon-swatch {
         display: none;
+      }
+    }
+
+    /* Give the mode label a full row on narrow tiles with room above the stepper. */
+    @container (min-height: 132px) and (max-height: 150px) and (max-width: 230px) {
+      .header.with-mode-picker {
+        grid-template-areas: "text power" "mode mode";
+        gap: 2px 4px;
+      }
+
+      .with-mode-picker .text-block {
+        display: contents;
+      }
+
+      .with-mode-picker .details {
+        grid-area: text;
+        min-width: 0;
+      }
+
+      .with-mode-picker .name {
+        font-size: 15px;
+      }
+
+      .with-mode-picker .mode-control {
+        grid-area: mode;
       }
     }
 

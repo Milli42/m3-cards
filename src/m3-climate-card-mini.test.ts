@@ -1,8 +1,128 @@
 import type { TemplateResult } from "lit";
 import { afterEach, expect, it, vi } from "vitest";
-import type { HomeAssistant } from "./types";
+import type { HomeAssistant, M3ClimateCardMiniConfig } from "./types";
 
 afterEach(() => vi.unstubAllGlobals());
+
+const entity = "climate.test";
+
+async function setupModeCard(
+  config: Partial<M3ClimateCardMiniConfig>,
+  mode = "off",
+  modes = ["off", "heat", "cool", "heat_cool"],
+  callService = vi.fn().mockResolvedValue(undefined),
+) {
+  vi.stubGlobal("window", new EventTarget());
+  const { M3ClimateCardMini } = await import("./m3-climate-card-mini");
+  class TestClimateMini extends M3ClimateCardMini {
+    public render() { return super.render() as TemplateResult; }
+  }
+  const card = new TestClimateMini();
+  card.setConfig({ type: "custom:m3-climate-card-mini", entity, ...config });
+  card.hass = {
+    states: { [entity]: { entity_id: entity, state: mode, attributes: {
+      hvac_modes: modes, supported_features: 3, temperature: 74,
+      target_temp_step: 1, min_temp: 45, max_temp: 92,
+    } } },
+    config: { unit_system: { temperature: "°F" } },
+    callService,
+  } as unknown as HomeAssistant;
+  const template = card.render();
+  const power = template.values[template.strings.findIndex((part) =>
+    part.includes('aria-label="mdi:power"') && part.trimEnd().endsWith("@click="),
+  )] as () => Promise<void>;
+  const chooseMode = (value: string) => {
+    const picker = template.values.find((part): part is TemplateResult =>
+      Boolean((part as TemplateResult | undefined)?.strings?.some((s) => s.includes('class="mode-select"'))),
+    );
+    if (!picker) throw new Error("Missing HVAC mode selector");
+    const change = picker.values[picker.strings.findIndex((part) => part.trimEnd().endsWith("@change="))];
+    if (typeof change !== "function") throw new Error("Missing HVAC change handler");
+    return change({ currentTarget: { value } });
+  };
+  return { power, callService, chooseMode };
+}
+
+it("powers on directly in the configured Heat mode", async () => {
+  const { power, callService } = await setupModeCard({ power_on_mode: "heat" });
+  await power();
+  expect(callService.mock.calls).toEqual([
+    ["climate", "set_hvac_mode", { entity_id: entity, hvac_mode: "heat" }],
+  ]);
+});
+
+it("waits for Heat to be set before applying the startup temperature", async () => {
+  let complete!: () => void;
+  const callService = vi.fn().mockResolvedValue(undefined)
+    .mockImplementationOnce(() => new Promise<void>((resolve) => { complete = resolve; }));
+  const { power } = await setupModeCard({ power_on_mode: "heat", heat_temperature: 67 }, "off", undefined, callService);
+  const turningOn = power();
+  expect(callService.mock.calls).toEqual([
+    ["climate", "set_hvac_mode", { entity_id: entity, hvac_mode: "heat" }],
+  ]);
+  complete();
+  await turningOn;
+  expect(callService.mock.calls[1]).toEqual(["climate", "set_temperature", { entity_id: entity, temperature: 67 }]);
+});
+
+it.each([["heat", 67], ["cool", 76]] as const)("applies the %s setpoint on a manual mode change", async (mode, temperature) => {
+  const { chooseMode, callService } = await setupModeCard({ heat_temperature: 67, cool_temperature: 76 }, "heat_cool");
+  await chooseMode(mode);
+  expect(callService.mock.calls).toEqual([
+    ["climate", "set_hvac_mode", { entity_id: entity, hvac_mode: mode }],
+    ["climate", "set_temperature", { entity_id: entity, temperature }],
+  ]);
+});
+
+it("maps Auto to Ecobee's heat_cool mode and sets both bounds", async () => {
+  const { power, callService } = await setupModeCard({
+    power_on_mode: "auto", auto_heat_temperature: 66, auto_cool_temperature: 77,
+  });
+  await power();
+  expect(callService.mock.calls).toEqual([
+    ["climate", "set_hvac_mode", { entity_id: entity, hvac_mode: "heat_cool" }],
+    ["climate", "set_temperature", { entity_id: entity, target_temp_low: 66, target_temp_high: 77 }],
+  ]);
+});
+
+it.each([
+  ["off", {}],
+  ["heat", { power_on_mode: "heat", heat_temperature: 67 }],
+  ["off", { power_on_mode: "cool" }],
+] as const)("keeps normal power behavior in %s with settings %j", async (state, config) => {
+  const { power, callService } = await setupModeCard(config, state, ["off", "heat"]);
+  await power();
+  expect(callService.mock.calls).toEqual([["homeassistant", "toggle", { entity_id: entity }]]);
+});
+
+it("uses native auto without sending a heat/cool range on single-mode Auto systems", async () => {
+  const { power, callService } = await setupModeCard({
+    power_on_mode: "auto", auto_heat_temperature: 66, auto_cool_temperature: 77,
+  }, "off", ["off", "auto"]);
+  await power();
+  expect(callService.mock.calls).toEqual([["climate", "set_hvac_mode", { entity_id: entity, hvac_mode: "auto" }]]);
+});
+
+it.each([undefined, NaN, 65, 100])("does not send a missing or invalid upper Auto bound (%s)", async (upper) => {
+  const { power, callService } = await setupModeCard({
+    power_on_mode: "auto", auto_heat_temperature: 66, auto_cool_temperature: upper,
+  });
+  await power();
+  expect(callService.mock.calls).toEqual([["climate", "set_hvac_mode", { entity_id: entity, hvac_mode: "heat_cool" }]]);
+});
+
+it("does not send the temperature after a failed mode change", async () => {
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    const callService = vi.fn().mockRejectedValueOnce(new Error("Service failed"));
+    const { power } = await setupModeCard({ power_on_mode: "heat", heat_temperature: 67 }, "off", undefined, callService);
+    await power();
+    expect(callService.mock.calls).toEqual([["climate", "set_hvac_mode", { entity_id: entity, hvac_mode: "heat" }]]);
+    expect(warn).toHaveBeenCalled();
+  } finally {
+    warn.mockRestore();
+  }
+});
 
 it.each([
   [1, 71, 73],
