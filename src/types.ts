@@ -178,8 +178,8 @@ export interface M3ClimateCardMiniConfig extends DetailModeConfig {
   icon?: string;
   /** Override the thermostat's step in Home Assistant's temperature unit. */
   temperature_step?: number;
-  /** Mode to request when powering on; auto prefers the thermostat's heat/cool mode. */
-  power_on_mode?: "heat" | "cool" | "auto";
+  /** Mode to request when powering on; defaults to the last observed active mode. */
+  power_on_mode?: "last" | "heat" | "cool" | "auto";
   /** Optional mode-change setpoints in Home Assistant's temperature unit. */
   heat_temperature?: number;
   cool_temperature?: number;

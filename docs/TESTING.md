@@ -126,7 +126,7 @@ implementiert sind. Ein Fehlschlag hier betrifft potenziell alle Karten gleichze
 
 | Test | Schritte | Erwartung |
 |---|---|---|
-| Power-Button | Antippen bei `off`/aktivem Modus | Schaltet zwischen `off` und letztem aktiven Modus, Radius morpht rund↔eckig |
+| Letzter Modus | „Letzter Modus“ wählen, Thermostat im Modus Kühlen ausschalten, Dashboard neu laden und einschalten | Startet wieder in Kühlen, auch wenn das Thermostat sonst in Auto starten würde |
 | Thermostat-Standardwerte | Im Editor Einschaltmodus „Heizen“ und einen niedrigeren Sollwert wählen; aus- und einschalten, dann über die Statuszeile zu Kühlen und zurück wechseln | Startet direkt in Heizen und nutzt den gewählten Sollwert. Der Moduswechsel über die Statuszeile stellt den jeweiligen Sollwert ebenfalls ein. |
 | Auto-Standardwerte | Auto auf einem `heat_cool`-Thermostat mit zwei gültigen Sollwerten starten; dann einen der Werte im Editor löschen | Mit beiden Werten übernimmt das Thermostat das Band. Mit nur einem Wert bleibt die Temperaturwahl beim Thermostat. |
 | Icon/Text-Klick | Auf Icon-Swatch bzw. Namens-Block tippen | Öffnet More-Info (nicht den Power-Toggle) |

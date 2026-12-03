@@ -38,6 +38,13 @@ import {
 } from "./shared/climate-target";
 import { openEntityDetail } from "./shared/entity-detail";
 
+const lastModeKey = (entityId: string) => `m3-cards:climate-mini:last-mode:${entityId}`;
+
+function isActiveMode(mode: string | null | undefined, modes: unknown): mode is string {
+  return !!mode && mode !== "off" && mode !== "unknown" && mode !== "unavailable" &&
+    Array.isArray(modes) && modes.includes(mode);
+}
+
 console.info(
   `%c M3-CLIMATE-CARD-MINI %c v${CARD_VERSION} `,
   "color: #222; background: #5dcaa5; font-weight: 700; border-radius: 4px 0 0 4px;",
@@ -57,6 +64,7 @@ export class M3ClimateCardMini extends TemplatedCard(LitElement) implements Love
   // and a card that never sees a band never uses it.
   @state() private _bound: TargetBound = "low";
   @state() private _changingMode = false;
+  private _lastMode?: { entityId: string; mode: string };
 
   public static async getConfigElement(): Promise<LovelaceCardEditor> {
     await import("./m3-climate-card-mini-editor");
@@ -83,6 +91,13 @@ export class M3ClimateCardMini extends TemplatedCard(LitElement) implements Love
       this._config?.entity,
       this._config?.humidity_sensor,
     ]);
+  }
+
+  protected willUpdate(changed: PropertyValues): void {
+    super.willUpdate(changed);
+    const entityId = this._config?.entity;
+    const entity = entityId ? this.hass?.states[entityId] : undefined;
+    if (entityId && entity) this._rememberMode(entityId, entity.state, entity.attributes.hvac_modes);
   }
 
   public setConfig(config: M3ClimateCardMiniConfig): void {
@@ -168,16 +183,39 @@ export class M3ClimateCardMini extends TemplatedCard(LitElement) implements Love
     openEntityDetail(this, entityId);
   }
 
+  private _rememberMode(entityId: string, mode: string, modes: unknown): void {
+    if (!isActiveMode(mode, modes) || (this._lastMode?.entityId === entityId && this._lastMode.mode === mode)) return;
+    this._lastMode = { entityId, mode };
+    try {
+      window.localStorage.setItem(lastModeKey(entityId), mode);
+    } catch {
+      // The current card can still restore its last mode without browser storage.
+    }
+  }
+
+  private _readLastMode(entityId: string): string | undefined {
+    try {
+      const saved = window.localStorage.getItem(lastModeKey(entityId));
+      if (saved !== null) return saved;
+    } catch {
+      // Storage may be disabled or unavailable.
+    }
+    return this._lastMode?.entityId === entityId ? this._lastMode.mode : undefined;
+  }
+
   private _handlePowerToggle(): Promise<void> | undefined {
     if (this._changingMode || !this.hass || !this._config) return;
     const entityId = this._config.entity;
     const entity = this.hass.states[entityId];
     if (!entity || entity.state === "unavailable" || entity.state === "unknown") return;
     const modes = entity.attributes.hvac_modes;
-    const preference = this._config.power_on_mode;
-    if (entity.state === "off" && (preference === "heat" || preference === "cool" || preference === "auto") && Array.isArray(modes)) {
-      const mode = preference === "auto" && modes.includes("heat_cool") ? "heat_cool" : preference;
-      if (modes.includes(mode)) return this._changeMode(mode);
+    if (entity.state === "off" && Array.isArray(modes)) {
+      const preference = this._config.power_on_mode ?? "last";
+      const mode = preference === "last" ? this._readLastMode(entityId)
+        : preference === "auto" && modes.includes("heat_cool") ? "heat_cool" : preference;
+      if (isActiveMode(mode, modes)) return this._changeMode(mode);
+    } else {
+      this._rememberMode(entityId, entity.state, modes);
     }
     this.hass.callService("homeassistant", "toggle", { entity_id: entityId });
   }
@@ -192,6 +230,7 @@ export class M3ClimateCardMini extends TemplatedCard(LitElement) implements Love
     if (!Array.isArray(attrs.hvac_modes) || !attrs.hvac_modes.includes(mode)) return;
 
     const { entity: entityId } = config;
+    if (mode === "off") this._rememberMode(entityId, entity.state, attrs.hvac_modes);
     const validTemp = (value: unknown): value is number =>
       typeof value === "number" && Number.isFinite(value) &&
       value >= (attrs.min_temp ?? -Infinity) && value <= (attrs.max_temp ?? Infinity);

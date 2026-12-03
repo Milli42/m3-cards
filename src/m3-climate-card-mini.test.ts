@@ -11,16 +11,19 @@ async function setupModeCard(
   mode = "off",
   modes = ["off", "heat", "cool", "heat_cool"],
   callService = vi.fn().mockResolvedValue(undefined),
+  storage?: Pick<Storage, "getItem" | "setItem">,
 ) {
-  vi.stubGlobal("window", new EventTarget());
+  vi.stubGlobal("window", Object.assign(new EventTarget(), { localStorage: storage }));
   const { M3ClimateCardMini } = await import("./m3-climate-card-mini");
   class TestClimateMini extends M3ClimateCardMini {
     public render() { return super.render() as TemplateResult; }
+    public observe() { super.willUpdate(new Map()); }
   }
   const card = new TestClimateMini();
+  const entityId = config.entity ?? entity;
   card.setConfig({ type: "custom:m3-climate-card-mini", entity, ...config });
   card.hass = {
-    states: { [entity]: { entity_id: entity, state: mode, attributes: {
+    states: { [entityId]: { entity_id: entityId, state: mode, attributes: {
       hvac_modes: modes, supported_features: 3, temperature: 74,
       target_temp_step: 1, min_temp: 45, max_temp: 92,
     } } },
@@ -40,7 +43,12 @@ async function setupModeCard(
     if (typeof change !== "function") throw new Error("Missing HVAC change handler");
     return change({ currentTarget: { value } });
   };
-  return { power, callService, chooseMode };
+  const setMode = (state: string) => {
+    const hass = card.hass;
+    if (!hass) throw new Error("Missing test Home Assistant state");
+    card.hass = { ...hass, states: { [entityId]: { ...hass.states[entityId], state } } };
+  };
+  return { power, callService, chooseMode, setMode, observe: () => card.observe() };
 }
 
 it("powers on directly in the configured Heat mode", async () => {
@@ -49,6 +57,40 @@ it("powers on directly in the configured Heat mode", async () => {
   expect(callService.mock.calls).toEqual([
     ["climate", "set_hvac_mode", { entity_id: entity, hvac_mode: "heat" }],
   ]);
+});
+
+it("restores the previous mode on the same card when browser storage is unavailable", async () => {
+  const { power, callService, setMode } = await setupModeCard({ heat_temperature: 67 }, "heat");
+  await power();
+  setMode("off");
+  await power();
+  expect(callService.mock.calls).toEqual([
+    ["homeassistant", "toggle", { entity_id: entity }],
+    ["climate", "set_hvac_mode", { entity_id: entity, hvac_mode: "heat" }],
+    ["climate", "set_temperature", { entity_id: entity, temperature: 67 }],
+  ]);
+});
+
+it.each(["auto", "heat_cool"])("restores the exact last reported mode (%s) on a newly loaded card", async (mode) => {
+  const values = new Map<string, string>();
+  const storage = { setItem: (key: string, value: string) => values.set(key, value), getItem: (key: string) => values.get(key) ?? null };
+  const modes = ["off", "auto", "heat_cool"];
+  const first = await setupModeCard({ power_on_mode: "last" }, mode, modes, undefined, storage);
+  first.observe();
+  first.setMode("unavailable");
+  first.observe();
+  first.setMode("off");
+  first.observe();
+  const reloaded = await setupModeCard({ power_on_mode: "last" }, "off", modes, undefined, storage);
+  await reloaded.power();
+  expect(reloaded.callService.mock.calls).toEqual([["climate", "set_hvac_mode", { entity_id: entity, hvac_mode: mode }]]);
+});
+
+it.each([null, "off", "unknown", "unavailable", "cool"])("falls back to normal power-on for an unusable saved mode (%s)", async (saved) => {
+  const storage = { getItem: () => saved, setItem: vi.fn() };
+  const { power, callService } = await setupModeCard({ power_on_mode: "last" }, "off", ["off", "heat"], undefined, storage);
+  await power();
+  expect(callService.mock.calls).toEqual([["homeassistant", "toggle", { entity_id: entity }]]);
 });
 
 it("waits for Heat to be set before applying the startup temperature", async () => {
