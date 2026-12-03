@@ -17,6 +17,14 @@ Versionierung folgt [SemVer](https://semver.org/lang/de/).
   first touch movement. They follow the finger until release; vertical swipes
   still scroll without changing the value.
 
+## [2.26.0] – 2026-12-03
+
+### Added
+
+- **M3 Climate Card Mini** can choose a power-on mode and apply optional Heat,
+  Cool, and Auto setpoints when switching modes from the card, instead of
+  always leaving startup mode and temperature to the thermostat.
+
 ## [2.25.0] – 2026-12-02
 
 ### Added

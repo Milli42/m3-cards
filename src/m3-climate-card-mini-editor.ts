@@ -37,6 +37,8 @@ const MODE_KEYS: (keyof ModeColorOverrides)[] = [
   "heat_cool",
 ];
 
+const TEMPERATURE_FIELDS = ["heat_temperature", "cool_temperature", "auto_heat_temperature", "auto_cool_temperature"] as const;
+
 @customElement("m3-climate-card-mini-editor")
 export class M3ClimateCardMiniEditor
   extends LitElement
@@ -123,6 +125,27 @@ export class M3ClimateCardMiniEditor
     ];
   }
 
+  private _hvacSchema(): SchemaEntry[] {
+    const attrs = this._config && this.hass?.states[this._config.entity]?.attributes;
+    return [
+      {
+        name: "power_on_mode",
+        selector: { select: { mode: "dropdown", options: [
+          { value: "thermostat", label: this._t("editor_mini_thermostat_default") },
+          ...(["heat", "cool", "auto"] as const).map((value) => ({ value, label: this._t(value) })),
+        ] } },
+      },
+      ...TEMPERATURE_FIELDS.map((name) => ({
+        name,
+        selector: { number: {
+          mode: "box", step: "any",
+          min: attrs?.min_temp, max: attrs?.max_temp,
+          unit_of_measurement: this.hass?.config?.unit_system?.temperature,
+        } },
+      })),
+    ];
+  }
+
   private _computeLabel = (schema: SchemaEntry): string => {
     const labelMap: Record<string, TranslationKey> = {
       entity: "editor_entity",
@@ -130,6 +153,11 @@ export class M3ClimateCardMiniEditor
       icon: "editor_icon",
       show_humidity: "editor_mini_show_humidity",
       humidity_sensor: "editor_humidity_sensor",
+      power_on_mode: "editor_mini_power_on_mode",
+      heat_temperature: "editor_mini_heat_temperature",
+      cool_temperature: "editor_mini_cool_temperature",
+      auto_heat_temperature: "editor_mini_auto_heat_temperature",
+      auto_cool_temperature: "editor_mini_auto_cool_temperature",
       glass_background: "editor_glass_background",
       radius: "editor_radius",
       radius_preset: "editor_radius_preset",
@@ -228,6 +256,22 @@ export class M3ClimateCardMiniEditor
     fireEvent(this, "config-changed", { config: this._config });
   }
 
+  private _hvacChanged(ev: CustomEvent): void {
+    if (!this._config) return;
+    const value = ev.detail.value;
+    const config = { ...this._config };
+    const mode = value.power_on_mode;
+    if (mode === "heat" || mode === "cool" || mode === "auto") config.power_on_mode = mode;
+    else delete config.power_on_mode;
+    for (const key of TEMPERATURE_FIELDS) {
+      const temperature = value[key];
+      if (typeof temperature === "number" && Number.isFinite(temperature)) config[key] = temperature;
+      else delete config[key];
+    }
+    this._config = config;
+    fireEvent(this, "config-changed", { config });
+  }
+
   private _radiusPresetChanged(ev: CustomEvent): void {
     if (!this._config) return;
     const patch = radiusPresetPatch(ev.detail.value.radius_preset as string);
@@ -285,6 +329,14 @@ export class M3ClimateCardMiniEditor
       unavailable_style: this._config.unavailable_style ?? "dimmed",
     };
 
+    const hvacData = {
+      power_on_mode: this._config.power_on_mode ?? "thermostat",
+      heat_temperature: this._config.heat_temperature,
+      cool_temperature: this._config.cool_temperature,
+      auto_heat_temperature: this._config.auto_heat_temperature,
+      auto_cool_temperature: this._config.auto_cool_temperature,
+    };
+
     return html`
       <div class="editor">
         <ha-form
@@ -304,6 +356,20 @@ export class M3ClimateCardMiniEditor
               .schema=${this._contentSchema()}
               .computeLabel=${this._computeLabel}
               @value-changed=${this._valueChanged}
+            ></ha-form>
+          </div>
+        </ha-expansion-panel>
+
+        <ha-expansion-panel outlined .header=${this._t("editor_mini_hvac_defaults")}>
+          <ha-icon slot="leading-icon" icon="mdi:thermostat"></ha-icon>
+          <div class="panel-content">
+            <div class="hint">${this._t("editor_mini_hvac_defaults_helper")}</div>
+            <ha-form
+              .hass=${this.hass}
+              .data=${hvacData}
+              .schema=${this._hvacSchema()}
+              .computeLabel=${this._computeLabel}
+              @value-changed=${this._hvacChanged}
             ></ha-form>
           </div>
         </ha-expansion-panel>

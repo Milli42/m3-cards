@@ -178,6 +178,13 @@ export interface M3ClimateCardMiniConfig extends DetailModeConfig {
   icon?: string;
   /** Override the thermostat's step in Home Assistant's temperature unit. */
   temperature_step?: number;
+  /** Mode to request when powering on; auto prefers the thermostat's heat/cool mode. */
+  power_on_mode?: "heat" | "cool" | "auto";
+  /** Optional mode-change setpoints in Home Assistant's temperature unit. */
+  heat_temperature?: number;
+  cool_temperature?: number;
+  auto_heat_temperature?: number;
+  auto_cool_temperature?: number;
   /** A humidity reading for the status line. Most thermostats report none —
    * point this at the room's own sensor. Where the thermostat does carry
    * `current_humidity`, `show_humidity: true` is enough on its own. */
