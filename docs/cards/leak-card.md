@@ -29,6 +29,11 @@ By default, `show_only_wet` shows every wet sensor during an alarm. When no
 sensor is wet, the card shows a compact header with any valve and test chips.
 The header reflects the full sensor set.
 
+Enable **Display → Hide when all sensors are dry and healthy** (`hide_when_ok: true`)
+to hide the entire card rather than just the list. It returns for a leak or
+when a monitored sensor is stale, unavailable, unknown, or missing. It stays
+visible in edit previews and when no sensors have been found.
+
 Set `show_only_wet: false` to list dry and offline sensors as well.
 `collapse_ok` folds that list behind a header chevron while all sensors are OK. `max_visible` puts
 extra rows behind a "show N more" toggle and shows the full list during an alarm.
@@ -48,6 +53,7 @@ extra rows behind a "show N more" toggle and shows the full list during an alarm
 | `battery_warn` / `battery_critical` | number | `40` / `20` | Battery chip thresholds |
 | `test_interval_days` | number | `0` | Show a "test due" chip after N days (with `last_test_entity`) |
 | `show_only_wet` | boolean | `true` | Show only wet sensor rows and hide the list when none are wet |
+| `hide_when_ok` | boolean | `false` | Hide the entire card while all monitored sensors are dry and healthy |
 | `max_visible` | number | – | Show only this many sensors, the rest behind a toggle |
 | `collapse_ok` | boolean | `false` | Fold the list into the header while all dry |
 | `notify_service` / `notify_enabled` | – | – | Optional push on water detection (off by default) |

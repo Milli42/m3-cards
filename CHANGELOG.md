@@ -17,6 +17,15 @@ Versionierung folgt [SemVer](https://semver.org/lang/de/).
   first touch movement. They follow the finger until release; vertical swipes
   still scroll without changing the value.
 
+## [2.25.0] – 2026-12-02
+
+### Added
+
+- **M3 Leak Card** can hide itself when all monitored sensors are dry and healthy.
+  Enable **Hide when all sensors are dry and healthy** in Display settings
+  (`hide_when_ok: true`). The card returns for leaks or sensor problems and
+  stays visible in edit previews.
+
 ## [2.24.1] – 2026-12-02
 
 ### Fixed

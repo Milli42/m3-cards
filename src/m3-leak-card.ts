@@ -44,6 +44,7 @@ import { discoveryChangeMatters } from "./shared/should-update";
 import { TemplatedCard } from "./shared/templated-card";
 import { leakRowList } from "./shared/leak-rows";
 import { openEntityDetail } from "./shared/entity-detail";
+import { fireEvent } from "./shared/editor-helpers";
 
 console.info(
   `%c M3-LEAK-CARD %c v${CARD_VERSION} `,
@@ -71,6 +72,7 @@ interface LeakRow {
 @customElement("m3-leak-card")
 export class M3LeakCard extends TemplatedCard(LitElement) implements LovelaceCard {
   @property({ attribute: false }) public hass?: HomeAssistant;
+  @property({ type: Boolean }) public preview = false;
 
   @state() private _config?: M3LeakCardConfig;
   @state() private _discovered: LeakSensorConfig[] = [];
@@ -106,6 +108,10 @@ export class M3LeakCard extends TemplatedCard(LitElement) implements LovelaceCar
 
   public getCardSize(): number {
     return 3;
+  }
+
+  public get connectedWhileHidden(): boolean {
+    return this._config?.hide_when_ok === true || this.hasAttribute("hidden");
   }
 
   public connectedCallback(): void {
@@ -200,8 +206,8 @@ export class M3LeakCard extends TemplatedCard(LitElement) implements LovelaceCar
         const icon = this._iconFor(name, c.icon);
         const seen = st ? lastSeen(hass, c.entity, [c.battery_entity], [c.last_seen_entity]) : undefined;
         let rowState: RowState;
-        if (!st || st.state === "unavailable") rowState = "unavailable";
-        else if (st.state === "on") rowState = "wet";
+        if (st?.state === "on") rowState = "wet";
+        else if (st?.state !== "off") rowState = "unavailable";
         // Silence counts only where it can be proven (#25): an unchanged dry
         // sensor is the normal case, not a fault. `activity` lets the author
         // accept "nothing changed" as silence, `off` never claims it.
@@ -416,6 +422,13 @@ export class M3LeakCard extends TemplatedCard(LitElement) implements LovelaceCar
     if (!this._config || !this.hass) return nothing;
     const rows = this._sortRows(this._buildRows());
     const state = this._cardState(rows);
+    const hidden = this._config.hide_when_ok === true && !this.preview && rows.length > 0 && state === "ok";
+    if (hidden !== this.hasAttribute("hidden")) {
+      this.toggleAttribute("hidden", hidden);
+      fireEvent(this, "card-visibility-changed", { value: !hidden });
+    }
+    if (hidden) return nothing;
+
     const animate = shouldAnimate(this._config.animation) && !isReducedMotion();
 
     const { textColorCss, secondaryTextColorCss, cardBackgroundCss } = resolveCommonColors(this._config);
@@ -564,6 +577,10 @@ export class M3LeakCard extends TemplatedCard(LitElement) implements LovelaceCar
     cardHeaderStyles,
     listRowStyles,
     css`
+      :host([hidden]) {
+        display: none;
+      }
+
       .card-inner {
         gap: var(--m3-card-gap, 12px);
       }

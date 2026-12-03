@@ -2081,6 +2081,8 @@ export interface M3LeakCardConfig extends NotifyConfigBase, DetailModeConfig {
   last_test_entity?: string;
   /** Show only wet sensors in the list. Defaults to true. */
   show_only_wet?: boolean;
+  /** Hide the whole card while all monitored sensors report dry without a stale warning. Defaults to false. */
+  hide_when_ok?: boolean;
   collapse_ok?: boolean;
   /** Show only this many sensors, the rest behind a toggle. 0 or unset shows all. */
   max_visible?: number;

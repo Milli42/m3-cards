@@ -128,6 +128,7 @@ export class M3LeakCardEditor extends LitElement implements LovelaceCardEditor {
       { name: "name", selector: { text: {} } },
       { name: "icon", selector: { icon: {} } },
       { name: "show_only_wet", selector: { boolean: {} } },
+      { name: "hide_when_ok", selector: { boolean: {} } },
       { name: "collapse_ok", selector: { boolean: {} } },
       { name: "max_visible", selector: { number: { min: 0, max: 30, mode: "box" } } },
     ];
@@ -260,6 +261,7 @@ export class M3LeakCardEditor extends LitElement implements LovelaceCardEditor {
       test_interval_days: "editor_leak_test_interval",
       last_test_entity: "editor_leak_last_test",
       show_only_wet: "editor_leak_show_only_wet",
+      hide_when_ok: "editor_leak_hide_when_ok",
       collapse_ok: "editor_leak_collapse_ok",
       max_visible: "editor_leak_max_visible",
       animation: "editor_progress_animation",
@@ -357,6 +359,7 @@ export class M3LeakCardEditor extends LitElement implements LovelaceCardEditor {
       name: this._config.name,
       icon: this._config.icon,
       show_only_wet: this._config.show_only_wet ?? true,
+      hide_when_ok: this._config.hide_when_ok === true,
       collapse_ok: this._config.collapse_ok ?? false,
       max_visible: this._config.max_visible ?? 0,
     };
