@@ -31,9 +31,11 @@ mode_colors:
 
 ### Power-on mode and default temperatures
 
-In the card editor, open **Thermostat defaults**. Set **Power-on mode** to
-Heat, Cool, or Auto and optionally fill in that mode’s setpoint. For example,
-to turn an Ecobee back on in Heat at 67 °F:
+In the card editor, open **Thermostat defaults**. **Last mode** (the default)
+restores the last active mode the card saw for this thermostat in this browser,
+even after a reload. If it has not seen a supported active mode yet, it uses the
+thermostat’s usual power-on behavior. Choose Heat, Cool, or Auto instead for a
+fixed startup mode. For example, to always start an Ecobee in Heat at 67 °F:
 
 ```yaml
 type: custom:m3-climate-card-mini
@@ -44,7 +46,7 @@ heat_temperature: 67
 
 With a default configured, tap the status line on the Mini to pick a supported
 mode. The card applies the chosen mode’s configured setpoint when you switch
-using that picker or turn on with a supported **Power-on mode**. Changes made
+using that picker or turn on in a chosen or remembered mode. Changes made
 in Home Assistant’s more-info dialog, an automation, or on the thermostat do
 not trigger these card defaults. Setpoint changes use the thermostat’s normal
 hold behavior.
@@ -79,7 +81,7 @@ enough. An unavailable sensor drops the segment rather than printing a dash.
 | `name` | string | entity `friendly_name` | Displayed name |
 | `icon` | string | `mdi:radiator` (heating only) / `mdi:air-conditioner` | Icon in the icon tile |
 | `temperature_step` | positive number | the thermostat's step, or `0.5` if unspecified | Optional YAML-only override for `−` / `+`, in Home Assistant's temperature unit. Set `temperature_step: 1` for an Ecobee that only accepts whole °F setpoints. |
-| `power_on_mode` | `heat`, `cool`, `auto` | thermostat default | Mode to try when turning on. If not supported, use the thermostat's usual power toggle. |
+| `power_on_mode` | `last`, `heat`, `cool`, `auto` | `last` | Restore the last observed active mode or request a fixed mode. Falls back to the thermostat’s usual power toggle when no supported mode can be selected. |
 | `heat_temperature` / `cool_temperature` | number | – | Optional single setpoint when entering Heat / Cool from the card. |
 | `auto_heat_temperature` / `auto_cool_temperature` | number | – | Optional lower / upper setpoint pair when entering Heat/Cool from the card. Both must be valid for the card to send the pair. |
 | `show_humidity` | boolean | `false` | Add the humidity to the status line, next to the temperature |
@@ -137,8 +139,8 @@ integrations then reset it. A bound the thermostat has not reported, or an
 unavailable entity, shows `–` and disables the buttons — exactly as a missing
 single setpoint does.
 
-Without a supported power-on override, the on/off button calls
-`homeassistant.toggle`. The icon tile, name, and single target-temperature
+When turning off, or when no supported power-on mode is known, the button
+calls `homeassistant.toggle`. The icon tile, name, and single target-temperature
 display open more-info. With a band, tapping one of the two targets selects
 that bound instead. The status line opens more-info unless the mode picker
 is enabled by configuring a thermostat default.

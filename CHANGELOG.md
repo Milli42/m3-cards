@@ -17,6 +17,13 @@ Versionierung folgt [SemVer](https://semver.org/lang/de/).
   first touch movement. They follow the finger until release; vertical swipes
   still scroll without changing the value.
 
+## [2.26.1] – 2026-12-03
+
+### Changed
+
+- **M3 Climate Card Mini** replaces “Let the thermostat decide” with “Last mode”,
+  restoring the active HVAC mode last seen by the card in that browser.
+
 ## [2.26.0] – 2026-12-03
 
 ### Added

@@ -131,7 +131,7 @@ export class M3ClimateCardMiniEditor
       {
         name: "power_on_mode",
         selector: { select: { mode: "dropdown", options: [
-          { value: "thermostat", label: this._t("editor_mini_thermostat_default") },
+          { value: "last", label: this._t("editor_mini_last_mode") },
           ...(["heat", "cool", "auto"] as const).map((value) => ({ value, label: this._t(value) })),
         ] } },
       },
@@ -261,7 +261,7 @@ export class M3ClimateCardMiniEditor
     const value = ev.detail.value;
     const config = { ...this._config };
     const mode = value.power_on_mode;
-    if (mode === "heat" || mode === "cool" || mode === "auto") config.power_on_mode = mode;
+    if (mode === "last" || mode === "heat" || mode === "cool" || mode === "auto") config.power_on_mode = mode;
     else delete config.power_on_mode;
     for (const key of TEMPERATURE_FIELDS) {
       const temperature = value[key];
@@ -330,7 +330,7 @@ export class M3ClimateCardMiniEditor
     };
 
     const hvacData = {
-      power_on_mode: this._config.power_on_mode ?? "thermostat",
+      power_on_mode: this._config.power_on_mode ?? "last",
       heat_temperature: this._config.heat_temperature,
       cool_temperature: this._config.cool_temperature,
       auto_heat_temperature: this._config.auto_heat_temperature,
