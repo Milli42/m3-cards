@@ -39,8 +39,11 @@ top_count: 7
 
 ### Live power
 
-Choose **Live** in the period picker to rank devices by current power. A thin
-bar above the rows uses the device colors to show their shares. Add a whole-home
+Choose **Live** in the period picker to rank devices by current power. The card
+starts with only the header, live total, and a colored bar showing device shares.
+Select the header to see the top three active devices (or the configured
+`top_count`), then select the overflow row to show the remaining devices above
+0 W. Select the header again to return to the compact view. Add a whole-home
 consumption sensor to show its current reading and the untracked remainder.
 Without one, the bar shows the mix of tracked devices only. If a whole-home
 reading is unavailable or lower than the device sum, the card explains why
@@ -69,7 +72,8 @@ mode. `source`, `entities`, and cost settings apply only to historical periods.
   shown as full rows with share bars.
 - All remaining devices land, depending on `rest_mode`, in a collapsible
   overflow row (`collapse`, default), are omitted entirely (`hide`), or
-  are also shown as full rows (`show_all`).
+  are also shown as full rows (`show_all`). In Live mode, `show_all` uses full
+  rows after you open the overflow; it does not skip the compact view.
 - `name_strip` removes regex/text patterns from entity names (default:
   `^Plug \d+ - ` and ` Energy$`); overridable per device via `name` in
   `entities` (an override disables cleanup for that device).

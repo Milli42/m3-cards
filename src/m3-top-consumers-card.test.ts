@@ -117,3 +117,26 @@ it("retries a cancelled tariff lookup when returning to the same historical sett
   requests[6]({ "sensor.retry_grid_usage": [{ change: 4 }] });
   await vi.waitFor(() => expect(card.renderedValues()).toContain("€1.50"));
 });
+
+it("starts Live in a compact summary with the total and active device count", async () => {
+  const { card, requests } = await setup("sensor.meter");
+  const powers = { heater: 250, pc: 175, oven: 100, fridge: 75, idle: 0, export: -10 };
+  const states = Object.fromEntries(Object.entries({ ...powers, whole_home: 650 }).map(([id, watts]) => [
+    `sensor.${id}`,
+    { entity_id: `sensor.${id}`, state: String(watts), attributes: { unit_of_measurement: "W" }, last_changed: "", last_updated: "" },
+  ]));
+  card.hass = { ...card.hass!, states };
+  card.setPeriod("live", {
+    power_entities: Object.keys(powers).map((id) => ({ entity: `sensor.${id}` })),
+    power_entity: "sensor.whole_home",
+  });
+
+  const summary = card.renderedValues();
+  expect(summary).toContain("Live · 4 devices");
+  expect(summary).toContain("650 W");
+  expect(summary).not.toContain("1 more devices");
+  expect(summary).not.toContain("Untracked: 50 W");
+  expect(card.getCardSize()).toBeLessThan(5);
+  expect(card.getGridOptions().min_rows).toBe(1);
+  expect(requests).toHaveLength(0);
+});

@@ -117,6 +117,7 @@ export class M3TopConsumersCard extends TemplatedCard(LitElement) implements Lov
 
   @state() private _config?: M3TopConsumersCardConfig;
   @state() private _expanded = false;
+  @state() private _liveSummaryExpanded = false;
   @state() private _history?: HistoricalConsumption;
 
   // The row wash. Shared by render() (which publishes it as a variable) and by
@@ -147,6 +148,10 @@ export class M3TopConsumersCard extends TemplatedCard(LitElement) implements Lov
   }
 
   public setConfig(config: M3TopConsumersCardConfig): void {
+    if ((this._config?.period === "live") !== (config.period === "live")) {
+      this._liveSummaryExpanded = false;
+      this._expanded = false;
+    }
     this._config = {
       glass_background: true,
       animation: "auto",
@@ -159,15 +164,20 @@ export class M3TopConsumersCard extends TemplatedCard(LitElement) implements Lov
   }
 
   public getCardSize(): number {
-    return 5;
+    return this._config?.period === "live" && !this._liveSummaryExpanded ? 2 : 5;
   }
 
   public getGridOptions(): LovelaceGridOptions {
     return {
       columns: "full",
       rows: "auto",
-      min_rows: 5,
+      min_rows: this._config?.period === "live" ? 1 : 5,
     };
+  }
+
+  private _toggleLiveSummary(): void {
+    this._liveSummaryExpanded = !this._liveSummaryExpanded;
+    if (!this._liveSummaryExpanded) this._expanded = false;
   }
 
   private get _language(): string {
@@ -435,8 +445,10 @@ export class M3TopConsumersCard extends TemplatedCard(LitElement) implements Lov
     const topCount = this._config.top_count ?? DEFAULT_TOP_CONSUMERS_COUNT;
     const restMode = this._config.rest_mode ?? "collapse";
 
-    const visibleRows = restMode === "show_all" ? allRows : allRows.slice(0, topCount);
-    const restRows = restMode === "show_all" ? [] : allRows.slice(topCount);
+    const showAllImmediately = !live && restMode === "show_all";
+    const visibleRows = showAllImmediately ? allRows : allRows.slice(0, topCount);
+    const restRows = showAllImmediately || restMode === "hide" ? [] : allRows.slice(topCount);
+    const showRows = !live || this._liveSummaryExpanded;
 
     const total = allRows.reduce((sum, r) => sum + (costMode ? (r.cost ?? 0) : r.value), 0);
     const maxValue = Math.max(...visibleRows.map((r) => (costMode ? (r.cost ?? 0) : r.value)), costMode ? 0.01 : 1);
@@ -444,6 +456,10 @@ export class M3TopConsumersCard extends TemplatedCard(LitElement) implements Lov
 
     const trackedOnly = !!live && (live.total === undefined || live.exceedsTotal);
     const liveTotal = live?.total ?? live?.tracked;
+    const liveValue = liveTotal === undefined ? "—" : this._formatValue(liveTotal);
+    const liveLabel = this._t(live?.total === undefined ? "top_consumers_tracked_power" : "top_consumers_home_power");
+    const renderFullRow = (r: ConsumerRow) =>
+      this._renderRow(r, live?.denominator ?? maxValue, live?.denominator ?? total, costMode, currency, trackedOnly);
     const subtitle =
       this._config.subtitle ||
       `${periodLabel} · ${this._t("top_consumers_device_count").replace("{n}", String(allRows.length))}`;
@@ -457,11 +473,16 @@ export class M3TopConsumersCard extends TemplatedCard(LitElement) implements Lov
           ${renderCardHeader({
             icon,
             name,
-            subtitle,
+            subtitle: live
+              ? html`${subtitle} <ha-icon class="summary-chevron chevron ${showRows ? "open" : ""}" icon="mdi:chevron-down" aria-hidden="true"></ha-icon>`
+              : subtitle,
+            expanded: live ? showRows : undefined,
+            label: live ? `${name}, ${subtitle}, ${liveLabel}: ${liveValue}` : undefined,
+            onClick: live ? () => this._toggleLiveSummary() : undefined,
             right: live
               ? html`<div class="total-value">
-                  <div class="total-number">${liveTotal === undefined ? "—" : this._formatValue(liveTotal)}</div>
-                  <div class="total-unit">${this._t(live.total === undefined ? "top_consumers_tracked_power" : "top_consumers_home_power")}</div>
+                  <div class="total-number">${liveValue}</div>
+                  <div class="total-unit">${liveLabel}</div>
                 </div>`
               : costMode
               ? html`
@@ -477,22 +498,26 @@ export class M3TopConsumersCard extends TemplatedCard(LitElement) implements Lov
                 `,
           })}
 
-          ${live ? this._renderLiveGauge(live, allRows) : nothing}
+          ${live ? this._renderLiveGauge(live, allRows, showRows) : nothing}
 
-          ${allRows.length === 0
+          ${!showRows
+            ? nothing
+            : allRows.length === 0
             ? html`<div class="empty-state">${live ? this._t("top_consumers_live_empty") : this._t("top_consumers_empty").replace("{period}", periodLabel)}</div>`
             : html`
                 <div class="row-list">
                   ${repeat(
                     visibleRows,
                     (r) => r.key,
-                    (r) => this._renderRow(r, live?.denominator ?? maxValue, live?.denominator ?? total, costMode, currency, trackedOnly),
+                    renderFullRow,
                   )}
                 </div>
 
-                ${restMode === "collapse" && restRows.length > 0
+                ${restRows.length > 0
                   ? html`
                       <button
+                        type="button"
+                        aria-expanded=${String(this._expanded)}
                         class="rest-toggle ${this._expanded ? "open" : ""}"
                         @click=${() => (this._expanded = !this._expanded)}
                       >
@@ -509,11 +534,11 @@ export class M3TopConsumersCard extends TemplatedCard(LitElement) implements Lov
                       </button>
                       ${this._expanded
                         ? html`
-                            <div class="row-list compact-list">
+                            <div class="row-list">
                               ${repeat(
                                 restRows,
                                 (r) => r.key,
-                                (r) => this._renderCompactRow(r, costMode, currency),
+                                restMode === "show_all" ? renderFullRow : (r) => this._renderCompactRow(r, costMode, currency),
                               )}
                             </div>
                           `
@@ -526,7 +551,7 @@ export class M3TopConsumersCard extends TemplatedCard(LitElement) implements Lov
     `;
   }
 
-  private _renderLiveGauge(live: ReturnType<typeof liveConsumers>, rows: ConsumerRow[]) {
+  private _renderLiveGauge(live: ReturnType<typeof liveConsumers>, rows: ConsumerRow[], showNote: boolean) {
     const note = live.untracked > 0
       ? this._t("top_consumers_untracked_power").replace("{power}", this._formatValue(live.untracked))
       : live.exceedsTotal
@@ -542,7 +567,7 @@ export class M3TopConsumersCard extends TemplatedCard(LitElement) implements Lov
               style=${`width:${(r.value / live.denominator) * 100}%;background-color:${cssValue(fillColor(this, r.color)) ?? "var(--tc-accent)"};`}></span>
           `)}
         </div>
-        ${note ? html`<div class="live-note">${note}</div>` : nothing}
+        ${showNote && note ? html`<div class="live-note">${note}</div>` : nothing}
       </div>
     `;
   }
@@ -797,6 +822,12 @@ export class M3TopConsumersCard extends TemplatedCard(LitElement) implements Lov
         transition: transform 250ms ${EASING};
       }
 
+      .summary-chevron {
+        --mdc-icon-size: 14px;
+        vertical-align: middle;
+      }
+
+      .summary-chevron.open,
       .rest-toggle.open .chevron {
         transform: rotate(180deg);
       }
