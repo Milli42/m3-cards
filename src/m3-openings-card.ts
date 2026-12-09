@@ -284,7 +284,6 @@ export class M3OpeningsCard extends TemplatedCard(LitElement) implements Lovelac
     // A window that opens or closes changes the layout: a row comes or goes,
     // a chip with it, the count, the height. Measured before, played after.
     const rows = this._rows();
-    if (this._summary(rows) !== "clear") this._controlsOpen = false;
     const key = [this._chipsOpen, this._controlsOpen, ...rows.map((r) => `${r.entry.entity}:${r.status}`)].join("|");
     if (this._layoutKey !== undefined && key !== this._layoutKey && shouldAnimate(this._config?.animation)) {
       const inner = this.renderRoot?.querySelector?.(".card-inner") as HTMLElement | null;
@@ -391,7 +390,7 @@ export class M3OpeningsCard extends TemplatedCard(LitElement) implements Lovelac
     const closed = rows.filter((r) => r.status === "closed");
     const missing = rows.filter((r) => r.status === "missing" || r.status === "jammed");
     const devices = closed.filter((r) => openingKind(r.entry.entity) !== "sensor");
-    const canExpand = summary === "clear" && devices.length > 0 && cfg.show_open_controls !== false;
+    const canExpand = devices.length > 0 && cfg.show_open_controls !== false;
 
     const colorOpen = resolveThemeColor(cfg.color_open ?? OPENINGS_COLOR_OPEN);
     const colorWarn = resolveThemeColor(cfg.color_warn ?? OPENINGS_COLOR_WARN);
@@ -424,6 +423,7 @@ export class M3OpeningsCard extends TemplatedCard(LitElement) implements Lovelac
     });
     const radius = resolveCornerRadius(cfg.radius ?? DEFAULT_OPENINGS_RADIUS, cfg.corners);
     const title = cfg.title ?? this._t("openings_title");
+    const subtitle = this._subtitle(summary, rows, closed, missing);
 
     return html`
       <ha-card style=${`${vars} border-radius: ${radius};`}>
@@ -434,9 +434,9 @@ export class M3OpeningsCard extends TemplatedCard(LitElement) implements Lovelac
           ${renderCardHeader({
             icon: this._headerIcon(summary, open[0]),
             name: title,
-            subtitle: this._subtitle(summary, rows, closed, missing),
+            subtitle,
             onClick: canExpand ? () => (this._controlsOpen = !this._controlsOpen) : undefined,
-            label: canExpand ? `${title}, ${this._t("openings_all_secure")}` : undefined,
+            label: canExpand ? `${title}, ${summary === "clear" ? this._t("openings_all_secure") : subtitle}` : undefined,
             expanded: canExpand ? this._controlsOpen : undefined,
             right: this._headerRight(summary, open.length, devices.length > 0, canExpand),
           })}
@@ -476,18 +476,21 @@ export class M3OpeningsCard extends TemplatedCard(LitElement) implements Lovelac
   }
 
   private _headerRight(summary: Summary, openCount: number, secure: boolean, canExpand: boolean) {
+    const chevron = canExpand
+      ? html`<ha-icon icon=${this._controlsOpen ? "mdi:chevron-up" : "mdi:chevron-down"} aria-hidden="true"></ha-icon>`
+      : nothing;
     if (summary === "open") {
       return html`<div class="hero hero-line" data-motion-key="hero" aria-label=${`${openCount} ${this._t("openings_open_label")}`}>
         <span class="hero-n" data-motion-key="hero-n" data-motion-count>${openCount}</span><span class="hero-l">${this._t("openings_open_label")}</span>
-      </div>`;
+      </div>${chevron}`;
     }
     if (summary === "clear") {
       return html`<span class="pill ok" data-motion-key="pill-ok">
         <ha-icon icon="mdi:check"></ha-icon>${this._t(secure ? "openings_all_secure" : "openings_all_closed")}
-        ${canExpand ? html`<ha-icon icon=${this._controlsOpen ? "mdi:chevron-up" : "mdi:chevron-down"} aria-hidden="true"></ha-icon>` : nothing}
+        ${chevron}
       </span>`;
     }
-    return undefined;
+    return canExpand ? html`${chevron}` : undefined;
   }
 
   /** How long, as the row says it; and the minutes the warning compares. */
@@ -695,6 +698,12 @@ export class M3OpeningsCard extends TemplatedCard(LitElement) implements Lovelac
       }
 
       /* ---- header right ---- */
+      .m3-header > ha-icon {
+        --mdc-icon-size: 20px;
+        flex-shrink: 0;
+        color: var(--m3p-secondary-text, var(--secondary-text-color));
+      }
+
       .hero {
         display: flex;
         flex-shrink: 0;

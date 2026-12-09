@@ -10,7 +10,7 @@ function templateValues(value: unknown): unknown[] {
 describe("Openings card", () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  it("shows open rows and folds away controls once everything is secure", async () => {
+  it("shows open rows and keeps secure controls collapsed by default", async () => {
     vi.stubGlobal("window", new EventTarget());
     const { M3OpeningsCard } = await import("./m3-openings-card");
     class TestCard extends M3OpeningsCard {
@@ -61,4 +61,41 @@ describe("Openings card", () => {
     expect(expanded).toContain("Open");
     expect(expanded).toContain("Unlock");
   });
+  it.each(["on", "unavailable"])("expands to show closed cover controls when a sensor is %s", async (state) => {
+    vi.stubGlobal("window", new EventTarget());
+    const { M3OpeningsCard } = await import("./m3-openings-card");
+    class TestCard extends M3OpeningsCard {
+      public render() {
+        return super.render();
+      }
+    }
+    const last_changed = "2026-11-19T00:00:00Z";
+    const states = {
+      "binary_sensor.window": { entity_id: "binary_sensor.window", state, attributes: {}, last_changed },
+      "cover.gate": { entity_id: "cover.gate", state: "closed", attributes: { friendly_name: "Gate" }, last_changed },
+      "cover.offline": { entity_id: "cover.offline", state: "unavailable", attributes: {}, last_changed },
+    };
+    const card = new TestCard();
+    const config = { type: "custom:m3-openings-card" as const, entities: Object.keys(states) };
+    card.setConfig(config);
+    card.hass = { states, language: "en" } as unknown as HomeAssistant;
+
+    const collapsed = templateValues(card.render());
+    expect(collapsed).toContain("mdi:chevron-down");
+    expect(collapsed).not.toContain("Open: Gate");
+    collapsed.find((value) => typeof value === "function")?.();
+
+    const expanded = templateValues(card.render());
+    expect(expanded).toContain("mdi:chevron-up");
+    expect(expanded).toContain("Open: Gate");
+    expect(expanded).not.toContain("Open: cover.offline");
+
+    card.setConfig({ ...config, show_open_controls: false });
+    expect(templateValues(card.render())).not.toContain("mdi:chevron-down");
+    expect(templateValues(card.render())).not.toContain("Open: Gate");
+
+    card.setConfig({ ...config, entities: ["binary_sensor.window", "cover.offline"] });
+    expect(templateValues(card.render())).not.toContain("mdi:chevron-down");
+  });
+
 });
