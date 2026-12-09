@@ -3824,7 +3824,7 @@ export interface M3OpeningsCardConfig extends DetailModeConfig {
   include_covers?: boolean;
   /** Discover locks. Default true. */
   include_locks?: boolean;
-  /** Offer Open and Unlock controls when all entries are secure. Default true. */
+  /** Offer Open and Unlock controls for closed covers and locked locks. Default true. */
   show_open_controls?: boolean;
   include_area?: string[];
   include_label?: string[];

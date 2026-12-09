@@ -7979,12 +7979,13 @@ A list turns discovery off; `auto_discover: true` turns it back on.
   eligible rows highlight the duration on time alone.
 - **Incomplete status:** when there are no open or unlocked items, unavailable
   and jammed items appear first as warning chips, followed by closed or locked
-  items. When anything is open or unlocked, the card shows only those rows.
+  items. When anything is open or unlocked, the card prioritizes those rows.
 - **All closed or secure:** the card shows one line with an **All closed** pill,
-  or **All secure** when the list includes a cover or lock. Tap the secure
-  header to reveal **Open** and **Unlock** controls, then tap it again to fold
-  them away. Device buttons send their commands immediately and separately
-  from the row's tap action.
+  or **All secure** when the list includes a cover or lock.
+- **Open and Unlock:** when a closed cover or locked lock is available, tap
+  the header chevron to reveal its controls, even while another item is open
+  or unavailable. Tap the header again to fold the controls away. Device
+  buttons send their commands immediately, separately from the row's tap action.
 - Tap a row or chip to open details or run the configured `tap_action`.
 
 ### Options
@@ -7996,7 +7997,7 @@ A list turns discovery off; `auto_discover: true` turns it back on.
 | `include_area`, `include_label`, `exclude_entities` | — | Narrow discovery |
 | `include_covers` | `true` | Discover garage, gate and door covers |
 | `include_locks` | `true` | Discover lock entities |
-| `show_open_controls` | `true` | Let the secure header expand to show Open and Unlock buttons |
+| `show_open_controls` | `true` | Let the header expand to show Open and Unlock buttons |
 | `title`, `icon` | "Windows and doors", by state | Header |
 | `outdoor_temperature` | — | Temperature sensor for the cold warning |
 | `warn_after_minutes` | `15` | Minutes open before a row warns |
