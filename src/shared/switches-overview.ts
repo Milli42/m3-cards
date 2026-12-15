@@ -21,17 +21,27 @@ export function includesOverviewMediaPlayer(
 
 const isUnavailable = (state: string): boolean => state === "unavailable" || state === "unknown";
 
+/**
+ * Whether a tile should be dimmed and inert. Switches and input booleans in
+ * `unknown` stay usable: IR/RF and other assumed-state switches often report
+ * `unknown` until they are first switched, but still accept turn_on/turn_off.
+ */
+export function isOverviewSwitchUnavailable(entityId: string, state: string): boolean {
+  return isOverviewMediaPlayer(entityId) ? isUnavailable(state) : state === "unavailable";
+}
+
 export function isOverviewSwitchOn(entityId: string, state: string): boolean {
   if (!isOverviewMediaPlayer(entityId)) return state === "on";
   return state !== "off" && state !== "standby" && !isUnavailable(state);
 }
 
 export function switchOverviewService(entityId: string, state: string | undefined) {
-  if (state === undefined || isUnavailable(state)) return;
+  if (state === undefined || isOverviewSwitchUnavailable(entityId, state)) return;
   if (isOverviewMediaPlayer(entityId)) {
     return { domain: "media_player", service: isOverviewSwitchOn(entityId, state) ? "turn_off" : "turn_on" };
   }
   if (state === "on" || state === "off") return { domain: "homeassistant", service: "toggle" };
+  if (state === "unknown") return { domain: "homeassistant", service: "turn_on" };
 }
 
 export type SwitchOverviewTap =
