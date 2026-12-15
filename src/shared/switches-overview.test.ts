@@ -3,6 +3,7 @@ import {
   includesOverviewMediaPlayer,
   isOverviewSwitch,
   isOverviewSwitchOn,
+  isOverviewSwitchUnavailable,
   switchOverviewService,
   switchOverviewTap,
 } from "./switches-overview";
@@ -74,6 +75,18 @@ describe("overview power state and service", () => {
     expect(isOverviewSwitchOn(id, "on")).toBe(true);
     expect(isOverviewSwitchOn(id, "idle")).toBe(false);
     expect(switchOverviewService(id, "off")).toEqual({ domain: "homeassistant", service: "toggle" });
-    expect(switchOverviewService(id, "unknown")).toBeUndefined();
+    expect(switchOverviewService(id, "unavailable")).toBeUndefined();
+  });
+
+  it.each(["switch.ir_heater", "input_boolean.notifications"])("keeps %s usable while unknown", (id) => {
+    expect(isOverviewSwitchUnavailable(id, "unknown")).toBe(false);
+    expect(isOverviewSwitchOn(id, "unknown")).toBe(false);
+    expect(switchOverviewService(id, "unknown")).toEqual({ domain: "homeassistant", service: "turn_on" });
+  });
+
+  it("dims unavailable switches and unknown or unavailable receivers", () => {
+    expect(isOverviewSwitchUnavailable("switch.ir_heater", "unavailable")).toBe(true);
+    expect(isOverviewSwitchUnavailable(receiver, "unknown")).toBe(true);
+    expect(isOverviewSwitchUnavailable(receiver, "unavailable")).toBe(true);
   });
 });

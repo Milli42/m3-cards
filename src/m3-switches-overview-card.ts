@@ -37,6 +37,7 @@ import {
   isOverviewMediaPlayer,
   isOverviewSwitch,
   isOverviewSwitchOn,
+  isOverviewSwitchUnavailable,
   switchOverviewService,
   switchOverviewTap,
 } from "./shared/switches-overview";
@@ -209,7 +210,7 @@ export class M3SwitchesOverviewCard extends TemplatedCard(LitElement) implements
         areaName: room.name,
         entities: [id],
         onCount: on ? 1 : 0,
-        unavailable: state === "unavailable" || state === "unknown",
+        unavailable: isOverviewSwitchUnavailable(id, state),
       };
     });
   }

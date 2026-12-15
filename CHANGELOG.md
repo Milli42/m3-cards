@@ -13,6 +13,9 @@ Versionierung folgt [SemVer](https://semver.org/lang/de/).
 
 ### Fixed
 
+- **Switches Overview** no longer greys out switches that report `unknown`,
+  such as IR remote switches before their first use. They show as off, and a
+  tap turns them on. Only `unavailable` switches are dimmed now.
 - **Lights Overview** brightness and fan speed sliders no longer stop at the
   first touch movement. They follow the finger until release; vertical swipes
   still scroll without changing the value.
