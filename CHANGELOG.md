@@ -13,6 +13,11 @@ Versionierung folgt [SemVer](https://semver.org/lang/de/).
 
 ### Fixed
 
+- **Lights Overview** no longer toggles a light when you scroll the dashboard
+  on a phone. A press only counts as a tap if the finger stays put and the
+  page doesn't scroll during it, and a touch that catches a scroll to stop it
+  is ignored. Switches, Blinds and Climate Overview, Chip Buttons, Button and
+  Vacuum share the same tap handling and get the fix too.
 - **Switches Overview** no longer greys out switches that report `unknown`,
   such as IR remote switches before their first use. They show as off, and a
   tap turns them on. Only `unavailable` switches are dimmed now.
