@@ -3,6 +3,23 @@ import { activateOnKey } from "./a11y";
 const HOLD_MS = 500;
 const MOVE_CANCEL_PX = 16;
 const DOUBLE_TAP_WINDOW_MS = 250;
+// A finger that travels further than this between press and release was
+// scrolling or swiping, not tapping. Smaller than MOVE_CANCEL_PX because a
+// tap should be still; a hold only needs to stay roughly in place.
+const TAP_SLOP_PX = 10;
+// A press this soon after the page last scrolled is the finger catching a
+// fling to stop it, not a tap on whatever tile happened to be underneath.
+const SCROLL_SETTLE_MS = 150;
+
+let lastScrollAt = 0;
+let scrollWatchInstalled = false;
+function watchScroll(): void {
+  if (scrollWatchInstalled || typeof window === "undefined") return;
+  scrollWatchInstalled = true;
+  window.addEventListener("scroll", () => {
+    lastScrollAt = Date.now();
+  }, { passive: true, capture: true });
+}
 
 export interface TapHoldHandlers {
   onTap?: () => void;
@@ -27,6 +44,9 @@ interface GestureState {
   startX: number;
   startY: number;
   held: boolean;
+  /** The press can no longer become a tap: it moved, the page scrolled
+   * under it, or it began while a scroll was still settling. */
+  tapCancelled: boolean;
   lastTapAt: number;
   holdTimer?: number;
   tapTimer?: number;
@@ -37,8 +57,12 @@ interface GestureState {
 // One instance is shared across a tile's listeners, not re-created per
 // render — it owns pending timers.
 export class TapHoldGesture {
-  private _state: GestureState = { startX: 0, startY: 0, held: false, lastTapAt: 0 };
+  private _state: GestureState = { startX: 0, startY: 0, held: false, tapCancelled: false, lastTapAt: 0 };
   private _scrollHandler?: () => void;
+
+  constructor() {
+    watchScroll();
+  }
 
   // Call from disconnectedCallback so a pending hold/tap timer doesn't fire
   // (or leave a dangling pressed state) after the element is gone.
@@ -51,8 +75,9 @@ export class TapHoldGesture {
   }
 
   // A touch scroll does not reliably fire pointermove before the browser
-  // takes the gesture over, so the scroll itself is watched as a second
-  // cancel path for a pending hold.
+  // takes the gesture over, and on some phones it still ends in pointerup
+  // rather than pointercancel, so the scroll itself is watched as a second
+  // cancel path for both a pending hold and the tap.
   private _attachScrollGuard(onCancel: () => void): void {
     this._detachScrollGuard();
     this._scrollHandler = () => {
@@ -98,13 +123,19 @@ export class TapHoldGesture {
         this._state.held = false;
         this._state.startX = e.clientX;
         this._state.startY = e.clientY;
-        if (!handlers.onHold) return;
-        handlers.onPressChange?.(true);
-        this._attachScrollGuard(() => {
-          if (this._state.holdTimer !== undefined) window.clearTimeout(this._state.holdTimer);
+        this._state.tapCancelled = Date.now() - lastScrollAt < SCROLL_SETTLE_MS;
+        const cancelHold = (): void => {
+          if (this._state.holdTimer === undefined) return;
+          window.clearTimeout(this._state.holdTimer);
           this._state.holdTimer = undefined;
           handlers.onPressChange?.(false);
+        };
+        this._attachScrollGuard(() => {
+          this._state.tapCancelled = true;
+          cancelHold();
         });
+        if (!handlers.onHold) return;
+        handlers.onPressChange?.(true);
         this._state.holdTimer = window.setTimeout(() => {
           this._state.holdTimer = undefined;
           this._state.held = true;
@@ -114,13 +145,13 @@ export class TapHoldGesture {
         }, HOLD_MS);
       },
       "@pointermove": (e) => {
-        if (this._state.holdTimer === undefined) return;
         const dx = Math.abs(e.clientX - this._state.startX);
         const dy = Math.abs(e.clientY - this._state.startY);
+        if (dx > TAP_SLOP_PX || dy > TAP_SLOP_PX) this._state.tapCancelled = true;
+        if (this._state.holdTimer === undefined) return;
         if (dx > MOVE_CANCEL_PX || dy > MOVE_CANCEL_PX) {
           window.clearTimeout(this._state.holdTimer);
           this._state.holdTimer = undefined;
-          this._detachScrollGuard();
           handlers.onPressChange?.(false);
         }
       },
@@ -134,6 +165,15 @@ export class TapHoldGesture {
         if (this._state.held) {
           this._state.held = false;
           e.preventDefault();
+          return;
+        }
+        // pointermove isn't guaranteed to report every step of a swipe, so
+        // the release point is checked against the press point as well.
+        const moved =
+          Math.abs(e.clientX - this._state.startX) > TAP_SLOP_PX ||
+          Math.abs(e.clientY - this._state.startY) > TAP_SLOP_PX;
+        if (this._state.tapCancelled || moved) {
+          this._state.tapCancelled = false;
           return;
         }
         resolveTap();
