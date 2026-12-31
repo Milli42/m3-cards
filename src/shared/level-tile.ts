@@ -18,28 +18,26 @@ import { STANDARD_EASING } from "./animation";
 import { foregroundColor, foregroundOn, onLightSurface, tintOn } from "./color-config";
 import { SLIDER_TOUCH_ACTION } from "./slider-intent";
 
-// The "Level" look shared by the Lights, Blinds and Switches Overview cards
-// and the Openings card: a one-line header with a rolling count, and compact
-// tiles that fill up to what they stand for. Every card has its own leading
-// edge, so they match without being mistaken for one another: a wave for
-// light, slats for blinds, a door left ajar for openings, and one segment per
-// switch.
+// The "Level" look shared by the Lights, Blinds and Switches Overview cards: a
+// one-line header with a rolling count, and compact tiles that fill up to what
+// they stand for. Every card has its own leading edge, so they match without
+// being mistaken for one another: a wave for light, slats for blinds, and one
+// segment per switch. The Openings card shares the header.
 
-export type LevelEdge = "wave" | "slats" | "ajar";
+export type LevelEdge = "wave" | "slats";
 
 export interface LevelTileContent {
   icon: string;
   name: string;
   value?: string;
   /** Second line under the name. */
-  sub?: string | TemplateResult;
+  sub?: string;
   edge?: LevelEdge;
   /** One dot per entity under the name, lit for those that are on. */
   dots?: { on: number; total: number };
   /** Split the fill into one segment per entity instead of a single level. */
   segments?: { on: number; total: number };
   spin?: boolean;
-  trailing?: TemplateResult;
 }
 
 /** The color of a tile's fill, `tint` percent of it or the look's own share. */
@@ -76,7 +74,6 @@ const WAVE_PATH = (() => {
 
 function renderEdge(edge: LevelEdge) {
   if (edge === "slats") return html`<span class="level-edge slats"><s></s><s></s><s></s><s></s></span>`;
-  if (edge === "ajar") return html`<span class="level-edge ajar"></span>`;
   return html`<span class="level-edge wave">
     <svg width="9" height=${WAVE_HEIGHT} viewBox="0 0 9 ${WAVE_HEIGHT}">${svg`<path d=${WAVE_PATH}></path>`}</svg>
   </span>`;
@@ -101,7 +98,6 @@ export function renderLevelContent(tile: LevelTileContent): TemplateResult {
     <ha-icon class="tile-icon ${tile.spin ? "spin" : ""}" icon=${tile.icon}></ha-icon>
     <span class="tile-text"><span class="tile-name">${tile.name}</span>${second}</span>
     ${tile.value ? html`<span class="tile-value">${tile.value}</span>` : nothing}
-    ${tile.trailing ?? nothing}
   `;
 }
 
@@ -122,6 +118,8 @@ export function renderLevelHeader(header: {
   /** The word after the count, "on" or "open". */
   unit?: string;
   extra?: string;
+  /** Words in place of the count, when there is nothing to count. */
+  status?: string;
   /** The whole summary in words, for screen readers and as a tooltip. */
   summary: string;
 }): TemplateResult {
@@ -129,11 +127,13 @@ export function renderLevelHeader(header: {
     <div class="level-header" style=${`--level-accent: ${foregroundColor(header.host, header.accent, 3)}`}>
       <ha-icon icon=${header.icon}></ha-icon>
       <div class="level-title">${header.name}</div>
-      ${header.count === undefined
+      ${header.count === undefined && !header.status
         ? nothing
         : html`<div class="level-summary" role="img" aria-label=${header.summary} title=${header.summary}>
-            <span class="level-count">${renderRollingCount(header.count)}</span>
-            <span class="level-count">${header.unit}</span>
+            ${header.status
+              ? html`<span class="level-count">${header.status}</span>`
+              : html`<span class="level-count">${renderRollingCount(header.count ?? 0)}</span>
+                  <span class="level-count">${header.unit}</span>`}
             ${header.extra ? html`<span class="level-extra">· ${header.extra}</span>` : nothing}
           </div>`}
     </div>
@@ -349,27 +349,6 @@ export const levelTileStyles = css`
     width: 2px;
   }
 
-  .level-edge.ajar::before {
-    content: "";
-    position: absolute;
-    inset: -4px auto -4px -8px;
-    width: 16px;
-    background: currentColor;
-    transform: skewX(-13deg);
-    transform-origin: 0 0;
-    animation: level-ajar 3.4s ease-in-out infinite;
-  }
-
-  @keyframes level-ajar {
-    0%,
-    100% {
-      transform: skewX(-6deg);
-    }
-    50% {
-      transform: skewX(-20deg);
-    }
-  }
-
   .level-segments {
     position: absolute;
     z-index: -1;
@@ -516,7 +495,6 @@ export const levelTileStyles = css`
 
   .no-animations .room-tile,
   .no-animations .room-tile *,
-  .no-animations .level-edge.ajar::before,
   .no-animations .roll > span {
     animation: none !important;
     transition: none !important;
@@ -525,7 +503,6 @@ export const levelTileStyles = css`
   @media (prefers-reduced-motion: reduce) {
     .room-tile,
     .room-tile *,
-    .level-edge.ajar::before,
     .roll > span {
       animation: none !important;
       transition: none !important;

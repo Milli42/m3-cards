@@ -8,15 +8,15 @@ Versionierung folgt [SemVer](https://semver.org/lang/de/).
 
 ### Changed
 
-- **Lights, Blinds and Switches Overview** and **Openings** share a new, more
+- **Lights, Blinds and Switches Overview** share a new, more
   compact look made for phones. The header is one line with a rolling count,
   and tiles fill up to what they stand for: a wave at the room's brightness,
-  slats at how far the blinds are open, one segment per switch, and a door
-  left ajar for whatever is open.
-- **Openings** shows open items as tiles and folds everything closed into one
-  line. Tap Show for the closed items and their Open and Unlock buttons, which
-  used to be behind the header. `max_chips` now limits how many unreachable
-  sensors show before the rest join that line.
+  slats at how far the blinds are open, and one segment per switch.
+- **Openings** shows only what is open or unlocked. Everything closed folds
+  into one line, which opens to the locks, garage doors and gates together and
+  then the windows by room. Locks and covers have a switch that opens or closes
+  them. A lock and a door sensor of the same name share one tile. `max_chips` now limits how many
+  unreachable sensors show before the rest join that line.
 - `shape_by_state` and `accent_opacity` no longer do anything on Lights and
   Switches Overview: off tiles are always rounder, and the header icon has no
   background. `tile_tint_opacity` sets the strength of the fill, 40 by default.

@@ -8,9 +8,10 @@ table_order: 4
 section_order: 49
 ---
 
-Track windows, doors, gates, garages and locks in one card. Open and unlocked
-items show how long they have held that state. Everything closed and locked
-folds into one line.
+Track windows, doors, gates, garages and locks in one card. Whatever is open
+is on show, with how long it has been. Everything closed folds into one line,
+which opens to the locks, garage doors and gates, each with a switch, and then
+the windows.
 
 <img src="docs/images/openings-card.png" alt="Openings Card" width="440">
 
@@ -56,23 +57,29 @@ A list turns discovery off; `auto_discover: true` turns it back on.
 
 ### What it shows
 
-- **Open or unlocked:** the header counts what is open. Each open or unlocked
-  item gets a tile with how long it has been that way, longest first, using
-  recorder history when available. Covers show Opening or Closing while
-  moving. Use the arrow or lock button on a tile to close or lock it directly.
+- **Open windows and doors:** each open sensor gets a tile at the top with how
+  long it has been open, longest first, and its room. Recorder history is used
+  when available.
+- **Locks, garage doors and gates:** on show while open or unlocked, otherwise
+  together at the top of the unfolded list, alphabetical or as listed under
+  `entities`. Each has a switch. Its position and colour tell the state: left and green is closed or locked, right and amber is open
+  or unlocked. Tap the switch to change it. The command is sent immediately,
+  without a confirmation; `show_open_controls: false` limits the switches to
+  closing and locking. A door that reports its position moves the switch along.
+- **A lock with a door sensor:** when a door sensor has the same name as a lock
+  or cover ("Front Door" and "Front Door Lock" count as the same), the two
+  share one tile. A locked door that stands open shows as open.
 - **Cold warning:** a door or window binary sensor, or a door, gate or garage
   cover, adds the outdoor temperature after `warn_after_minutes` when the
   reading is below `cold_below`. Without a usable outdoor reading, eligible
   tiles highlight the duration on time alone.
-- **Unreachable or jammed:** these get a tile of their own and never count as
-  closed. Beyond `max_chips`, unreachable sensors join the fold.
-- **Closed:** one line says how many items are closed. Tap **Show** for their
-  tiles, with **Open** and **Unlock** buttons on closed covers and locked
-  locks. Device buttons send their commands immediately, separately from the
-  tile's tap action.
-- **All closed or secure:** the line reads **All closed**, or **All secure**
-  when the list includes a cover or lock, and names the last item opened.
-- Tap a tile to open details or run the configured `tap_action`.
+- **Unreachable or jammed:** shown as such and never counted as closed. Beyond
+  `max_chips`, unreachable sensors join the fold.
+- **Closed:** one line says how many items are closed. Tap it for the locks and
+  covers with their switches, followed by windows and doors sorted by room.
+- **All closed or secure:** the header reads **All closed**, or **All secure**
+  when the list includes a cover or lock.
+- Tap a tile beside its switch to open details or run the configured `tap_action`.
 
 ### Options
 
@@ -83,7 +90,7 @@ A list turns discovery off; `auto_discover: true` turns it back on.
 | `include_area`, `include_label`, `exclude_entities` | — | Narrow discovery |
 | `include_covers` | `true` | Discover garage, gate and door covers |
 | `include_locks` | `true` | Discover lock entities |
-| `show_open_controls` | `true` | Show Open and Unlock buttons on closed items |
+| `show_open_controls` | `true` | Let the switches open and unlock, not just close and lock |
 | `title`, `icon` | "Windows and doors", by state | Header |
 | `outdoor_temperature` | — | Temperature sensor for the cold warning |
 | `warn_after_minutes` | `15` | Minutes open before a tile warns |
