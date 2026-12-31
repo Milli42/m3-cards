@@ -8,10 +8,9 @@ table_order: 4
 section_order: 36
 ---
 
-A room-by-room light overview, on the same pattern as Climate Overview above
-(the two are meant to sit stacked on a dashboard): one tile per room with its
-on/off state and count, or a flat list of every light. A tap toggles the
-room's lights; hold opens a popup.
+A room-by-room light overview, compact enough for a phone: one tile per room,
+or a flat list of every light. Each tile fills up to its brightness. Tap to
+toggle the room, drag sideways to dim it, hold to open a popup.
 
 <img src="docs/images/lights-overview-card.png" alt="Lights Overview Card" width="440">
 <img src="docs/images/lights-overview-card-popup.png" alt="Lights Overview Card, popup" width="440">
@@ -41,6 +40,18 @@ auto_discover: true
   `prefer_groups` counts only the group, `prefer_members` only the members.
   Default `all` counts both.
 
+### Brightness at a glance
+
+A tile's fill and percentage show the average brightness of the dimmable
+lights that are on. The dots under the name are the room's lights, lit for
+those that are on. A room with more than six shows "3/12" instead.
+
+Drag sideways anywhere on a tile to dim it. The level moves on from where it
+stands, so a drag never jumps, and swiping up or down still scrolls the page.
+A drag changes the lights that are already on. In a dark room it brings up the
+dimmable lights a tap would turn on. Drag all the way left to turn them off.
+Lights excluded from the room toggle are left alone.
+
 ### Fans
 
 When fans are available, the first tile shows how many are on. Fans are
@@ -48,7 +59,7 @@ discovered across the whole home, including entities without an area.
 `exclude_entities` and `exclude_labels` apply to fans independently of the
 room filters. Set `fans` to an explicit list of entity IDs to replace fan
 discovery, or set `show_fans: false` to hide the tile. The header shows the
-number of fans on alongside the room and light counts.
+number of fans on beside the number of lights.
 
 Tap or hold the Fans tile to open its fan controls. Tap an individual fan
 to toggle it. Fans with adjustable speed get a pill slider that follows
@@ -124,10 +135,9 @@ sliders on a standalone card in `entities` view, set
 | `view` | `rooms` \| `entities` | `rooms` | Tile per room, or a flat per-light list |
 | `sort` | `name` \| `area` \| `on_first` | `name` | Tile order |
 | `show_header` | boolean | `true` | Card header |
-| `show_count` | boolean | `true` | "N/total" next to the state on a multi-light or Fans tile |
+| `show_count` | boolean | `true` | A dot per light on a multi-light or Fans tile, or "N/total" beyond six |
 | `show_fans` | boolean | `true` | Show the Fans tile before the light tiles when fans are available |
 | `fans` | list\<string\> | auto-discovered | Explicit fan entity IDs. An empty list disables fan discovery |
-| `shape_by_state` | boolean | `false` | A tile whose lights are all off rounds out; one with a light on keeps its corners |
 | `show_brightness_slider` | boolean | `false` | Show brightness sliders for dimmable lights in `entities` view |
 | `show_area` | boolean | `true` | Room name caption in `entities` view |
 | `hide_empty_rooms` | boolean | `false` | Drop rooms with no matching lights |
@@ -142,8 +152,8 @@ sliders on a standalone card in `entities` view, set
 | `popup.show_brightness_slider` | boolean | `true` | Show brightness sliders in the default grid popup’s entity view |
 | `on_color` / `off_color` | string | theme default | Tile color by state |
 | `fan_color` | string | `#00BCD4` | Theme color name or CSS color for active fan tiles and fan speed sliders |
-| `accent_color` / `accent_opacity` | string / number | theme default / `12` | Header icon accent |
-| `tile_tint_opacity` | number | – | Tile background tint strength |
+| `accent_color` | string | `on_color` | Header icon and count |
+| `tile_tint_opacity` | number | `40` (less on a light theme) | Strength of the fill, in percent |
 | `text_color` / `secondary_text_color` | string | theme default | Room names/values vs. secondary text |
 | `card_background` | string | glass/solid background | Card background |
 | `animation` | `auto` \| `on` \| `off` | `auto` | Respects `prefers-reduced-motion` |

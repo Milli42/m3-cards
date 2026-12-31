@@ -3486,7 +3486,7 @@ export interface LightsOverviewPopupConfig extends EntityFilterConfig {
 }
 
 export interface M3LightsOverviewCardConfig extends EntityFilterConfig, DetailModeConfig {
-  /** The outline follows the state: rounder while off, squarer while on. */
+  /** @deprecated No effect: tiles always round off when off. */
   shape_by_state?: boolean;
   type: string;
   auto_discover?: boolean;
@@ -3529,6 +3529,7 @@ export interface M3LightsOverviewCardConfig extends EntityFilterConfig, DetailMo
   on_color?: string;
   off_color?: string;
   accent_color?: string;
+  /** @deprecated No effect: the header icon has no background. */
   accent_opacity?: number;
   tile_tint_opacity?: number;
   text_color?: string;
@@ -3560,10 +3561,12 @@ export interface M3SwitchesOverviewCardConfig extends EntityFilterConfig {
   show_count?: boolean;
   show_area?: boolean;
   hide_empty_rooms?: boolean;
+  /** @deprecated No effect: tiles always round off when off. */
   shape_by_state?: boolean;
   on_color?: string;
   off_color?: string;
   accent_color?: string;
+  /** @deprecated No effect: the header icon has no background. */
   accent_opacity?: number;
   tile_tint_opacity?: number;
   text_color?: string;
@@ -3841,7 +3844,7 @@ export interface M3OpeningsCardConfig extends DetailModeConfig {
   warn_after_minutes?: number;
   /** Below this outdoor temperature an open-too-long sensor warns. Default 10. */
   cold_below?: number;
-  /** Closed and missing sensors shown as chips before "+N". Default 4. */
+  /** Unreachable sensors shown before the rest fold away. Default 4. */
   max_chips?: number;
   /** Default action for every row and chip; an entry's own tap_action wins. */
   tap_action?: HaActionConfig;

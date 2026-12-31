@@ -806,7 +806,7 @@ einer entscheidet, was ein Raum **zeigt**, der andere, was ein Tippen
 |---|---|---|
 | Versteckte Mitglieder (#33) | Lichtgruppe mit „Mitglieder ausblenden“ anlegen, `group_handling: all` | Nur die Gruppe hat eine Kachel; der Raumschalter schaltet trotzdem alle Lampen. Mit dem Mitglied in `include_entities` erscheint es wieder |
 | Erkennung | `auto_discover: true`, sonst nichts | Räume mit Lichtern erscheinen, jeder mit Name aus dem Bereich; Lichter ohne Bereich tauchen **nicht** als eigener Raum auf |
-| Kopfzeile zählt richtig | Alle Lichter aus, dann eines anschalten | Die Kopfzeile zählt Räume **mit eingeschaltetem Licht**, nicht alle Räume — bei allem aus steht dort 0 |
+| Kopfzeile zählt richtig | Alle Lichter aus, dann eines anschalten | Die Kopfzeile zählt eingeschaltete Lichter, die Ziffer rollt — bei allem aus steht dort 0 |
 | Zwei Ansichten | `view` auf `rooms` und `entities` | Einmal eine Kachel je Raum, einmal eine je Licht; in `entities` zeigt `show_area` den Bereich unter dem Namen |
 | Sortierung | `sort` auf `name`, `area`, `on_first` | Bei `on_first` stehen eingeschaltete Lichter oben und rutschen beim Ausschalten nach unten |
 | Anzeigen ≠ Schalten | `toggle_filter` enger als der Anzeigefilter setzen | Der Raum zeigt weiterhin alle Lichter, ein Tippen schaltet aber nur die des `toggle_filter` |
@@ -814,6 +814,9 @@ einer entscheidet, was ein Raum **zeigt**, der andere, was ein Tippen
 | Zustand wirkt sofort | Ein Licht per Schalter außerhalb der Karte anschalten | Kachel färbt sich sofort um; die Erkennung läuft dabei **nicht** neu (Zustände sind bewusst nicht Teil des Erkennungsschlüssels) |
 | Steckdosen als Licht | `include_domains: [light, switch]`, dann mit `include_entities` eingrenzen — oder die Entitäten je Raum unter `rooms` aufzählen | Die Steckdose erscheint in ihrer Raumkachel, zeigt ihren Zustand und **schaltet beim Tippen wirklich** (der Aufruf geht an `homeassistant`, nicht an `light`) |
 | Popup | `popup` konfigurieren, eine Raumkachel antippen | Popup zeigt nur diesen Raum; Tippen darin öffnet **kein** zweites Popup |
+| Ziehen zum Dimmen | Am Handy waagerecht über eine Raumkachel ziehen: bei eingeschaltetem Licht, bei dunklem Raum und ganz nach links | Die Füllung folgt dem Finger ohne Sprung. Nur bereits eingeschaltete Lampen ändern sich; im dunklen Raum gehen die an, die ein Tippen einschalten würde. Ganz links schaltet beim Loslassen aus |
+| Scrollen über Kacheln | Auf einer Kachel beginnend senkrecht und leicht schräg wischen | Die Seite scrollt, kein Licht ändert sich, kein Popup öffnet sich |
+| Zwei Spalten am Handy | 393 px und 326 px Breite, dunkles und helles Theme | Zwei Spalten, Raumnamen lesbar, nichts läuft über |
 | Helligkeit per Touch ziehen | Auf dem Handy in `view: entities` mit `show_brightness_slider: true` und im Raum-Popup auf der Helligkeitsleiste beginnen, waagerecht über mehrere Zwischenpositionen ziehen und loslassen | Der Balken folgt dem Finger bis zum Loslassen, und die Lampe übernimmt den Endwert. Ein senkrechter Wisch auf dem Regler ändert die Helligkeit nicht |
 | Leerer Zustand | Filter so setzen, dass nichts übrig bleibt | Hinweistext statt leerem Raster |
 
@@ -824,7 +827,8 @@ einer entscheidet, was ein Raum **zeigt**, der andere, was ein Tippen
 | Erkennung | Jalousie, Rollo ohne Bereich und Garagentor; keine Entitätsliste | Jalousie und Rollo erscheinen; das Garagentor nicht |
 | Auswahl | `include_entities` auf ein Cover ohne Geräteklasse setzen | Nur das ausgewählte Cover erscheint |
 | Bereiche | Mit einer teilweise offenen Jalousie auf die Bereichskachel tippen; erneut tippen, sobald alle geschlossen sind | Erst schließen die offenen Jalousien des Bereichs, dann öffnen alle. Ist eine Jalousie nicht verfügbar, öffnet die Gruppe nicht |
-| Einzelsteuerung | Bereichskachel gedrückt halten oder das Steuersymbol wählen | Der Dialog öffnet sich, ohne die Jalousien zu bewegen |
+| Einzelsteuerung | Bereichskachel gedrückt halten, loslassen; mit der Tastatur auf das Steuersymbol springen | Der Dialog öffnet sich, ohne die Jalousien zu bewegen, auch wenn der Finger beim Loslassen über einem Regler liegt |
+| Ziehen | Waagerecht über eine Kachel ziehen, dann loslassen; danach senkrecht wischen | Der Befehl geht erst beim Loslassen heraus, die Kachel zeigt das Ziel, bis der Motor steht. Senkrecht scrollt nur die Seite |
 | Einzelansicht | `view: entities` ausprobieren | Einzelkacheln zeigen Zustand und Position; Tippen öffnet die Einzelsteuerung |
 | Bedienelemente | Öffnen, Stoppen, Schließen und Position auf einem Matter-Cover testen | Nur unterstützte Dienste werden auf dem gewählten Cover ausgeführt; die Kachel folgt dem gemeldeten Zustand |
 | Nicht verfügbar | Ein Gerät offline nehmen und den Dialog öffnen | Keine Bedienelemente und keine veraltete Position für das betreffende Gerät |
@@ -1344,14 +1348,14 @@ Mit einem harmlosen `input_boolean` testen.
 | Test | Schritte | Erwartung |
 |---|---|---|
 | Discovery | Ohne `entities` | Findet Tür-, Fenster-, Öffnungs- und Garagentor-Sensoren; `include_area`/`include_label`/`exclude_entities` grenzen ein |
-| Etwas offen | Zwei Sensoren auf `on` | Zahl „2 offen" am Header, die offenen als verbundene Gruppe, am längsten offen zuerst, mit Dauer; die geschlossenen als grüne Chips, Rest als „+N" |
-| Kältewarnung | `outdoor_temperature` unter `cold_below`, ein Sensor länger als `warn_after_minutes` offen | Dauer der Zeile in Warnfarbe, rote Pill mit Außentemperatur. Warm draußen: keine Warnung |
-| Alles zu | Alle Sensoren auf `off` | Karte schrumpft auf eine Zeile: Schloss, „Zuletzt geöffnet: X, bis HH:MM", Pill „Alles zu" |
-| Animation beim Schließen | Einen von zwei offenen Sensoren schließen | Keine Sprünge: bleibende Zeilen gleiten an ihren Platz, die geschlossene blendet an ihrer Stelle aus, die Zahl rollt, die Höhe gleitet. Gleiches beim Öffnen |
+| Etwas offen | Zwei Sensoren auf `on` | „2 offen" am Header, je eine Kachel mit Dauer, am längsten offen zuerst; darunter eine Zeile „6 geschlossen", die sich ausklappen lässt |
+| Kältewarnung | `outdoor_temperature` unter `cold_below`, ein Sensor länger als `warn_after_minutes` offen | Dauer in Warnfarbe, dahinter Thermometer und Außentemperatur. Warm draußen: keine Warnung |
+| Alles zu | Alle Sensoren auf `off` | Nur Kopfzeile mit Schloss und eine Zeile „Alles zu" mit „Zuletzt geöffnet: X, bis HH:MM" |
+| Animation beim Schließen | Einen von zwei offenen Sensoren schließen | Keine Sprünge: bleibende Kacheln gleiten an ihren Platz, die geschlossene blendet an ihrer Stelle aus, die Zahl rollt, die Höhe gleitet. Gleiches beim Öffnen |
 | Animation aus | Reduced Motion an bzw. `animation: off` | Wechsel ohne Animation, Endzustand stimmt |
 | Nicht erreichbar | Einen Sensor auf `unavailable` | Als nicht erreichbar gezeigt, nie als geschlossen gezählt |
 | Dauer nach Neustart | HA neu starten, während ein Fenster offen ist | Dauer kommt aus dem Recorder, beginnt nicht bei „2 Min." |
-| Am Handy | Karte in 390 px Breite | Chips brechen um, nichts läuft über den Rand |
+| Am Handy | Karte in 390 px Breite | Zwei Spalten, nichts läuft über den Rand |
 
 ## M3 Vehicle Card
 

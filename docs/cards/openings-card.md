@@ -9,8 +9,8 @@ section_order: 49
 ---
 
 Track windows, doors, gates, garages and locks in one card. Open and unlocked
-items show how long they have held that state. When everything is closed and
-locked, the card folds to one line.
+items show how long they have held that state. Everything closed and locked
+folds into one line.
 
 <img src="docs/images/openings-card.png" alt="Openings Card" width="440">
 
@@ -56,24 +56,23 @@ A list turns discovery off; `auto_discover: true` turns it back on.
 
 ### What it shows
 
-- **Open or unlocked:** the header counts closed covers, closed sensors and
-  locked locks together. Rows show how long each item has been open or
-  unlocked, using recorder history when available. Covers show Opening or
-  Closing while moving. Use **Close** or **Lock** to act directly from the row.
+- **Open or unlocked:** the header counts what is open. Each open or unlocked
+  item gets a tile with how long it has been that way, longest first, using
+  recorder history when available. Covers show Opening or Closing while
+  moving. Use the arrow or lock button on a tile to close or lock it directly.
 - **Cold warning:** a door or window binary sensor, or a door, gate or garage
-  cover, shows an outdoor-temperature pill after `warn_after_minutes` when
-  the reading is below `cold_below`. Without a usable outdoor reading,
-  eligible rows highlight the duration on time alone.
-- **Incomplete status:** when there are no open or unlocked items, unavailable
-  and jammed items appear first as warning chips, followed by closed or locked
-  items. When anything is open or unlocked, the card prioritizes those rows.
-- **All closed or secure:** the card shows one line with an **All closed** pill,
-  or **All secure** when the list includes a cover or lock.
-- **Open and Unlock:** when a closed cover or locked lock is available, tap
-  the header chevron to reveal its controls, even while another item is open
-  or unavailable. Tap the header again to fold the controls away. Device
-  buttons send their commands immediately, separately from the row's tap action.
-- Tap a row or chip to open details or run the configured `tap_action`.
+  cover, adds the outdoor temperature after `warn_after_minutes` when the
+  reading is below `cold_below`. Without a usable outdoor reading, eligible
+  tiles highlight the duration on time alone.
+- **Unreachable or jammed:** these get a tile of their own and never count as
+  closed. Beyond `max_chips`, unreachable sensors join the fold.
+- **Closed:** one line says how many items are closed. Tap **Show** for their
+  tiles, with **Open** and **Unlock** buttons on closed covers and locked
+  locks. Device buttons send their commands immediately, separately from the
+  tile's tap action.
+- **All closed or secure:** the line reads **All closed**, or **All secure**
+  when the list includes a cover or lock, and names the last item opened.
+- Tap a tile to open details or run the configured `tap_action`.
 
 ### Options
 
@@ -84,13 +83,13 @@ A list turns discovery off; `auto_discover: true` turns it back on.
 | `include_area`, `include_label`, `exclude_entities` | — | Narrow discovery |
 | `include_covers` | `true` | Discover garage, gate and door covers |
 | `include_locks` | `true` | Discover lock entities |
-| `show_open_controls` | `true` | Let the header expand to show Open and Unlock buttons |
+| `show_open_controls` | `true` | Show Open and Unlock buttons on closed items |
 | `title`, `icon` | "Windows and doors", by state | Header |
 | `outdoor_temperature` | — | Temperature sensor for the cold warning |
-| `warn_after_minutes` | `15` | Minutes open before a row warns |
+| `warn_after_minutes` | `15` | Minutes open before a tile warns |
 | `cold_below` | `10` | Outdoor temperature below which it warns |
-| `max_chips` | `4` | Chips before "+N" when the status is incomplete |
-| `tap_action` | `more-info` | For every row and chip |
+| `max_chips` | `4` | Unreachable sensors shown before the rest join the fold |
+| `tap_action` | `more-info` | For every tile |
 | `color_open`, `color_warn`, `color_closed` | amber, red, green | The three states |
 | `card_background`, `text_color`, `secondary_text_color` | — | The card's own colours |
 | `animation`, `haptics`, `glass_background`, `radius`, `corners`, `detail_mode` | — | The usual shared options |

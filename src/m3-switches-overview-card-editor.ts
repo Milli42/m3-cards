@@ -117,7 +117,6 @@ export class M3SwitchesOverviewCardEditor extends LitElement implements Lovelace
       },
       { name: "show_header", selector: { boolean: {} } },
       { name: "show_count", selector: { boolean: {} } },
-      { name: "shape_by_state", selector: { boolean: {} } },
       { name: "show_area", selector: { boolean: {} } },
       { name: "hide_empty_rooms", selector: { boolean: {} } },
     ];
@@ -143,7 +142,6 @@ export class M3SwitchesOverviewCardEditor extends LitElement implements Lovelace
 
   private _computeLabel = (schema: SchemaEntry): string => {
     const labelMap: Record<string, TranslationKey> = {
-      shape_by_state: "editor_shape_by_state",
       auto_discover: "editor_lights_auto_discover",
       include_media_players: "editor_switches_include_media_players",
       include_area: "editor_lights_include_area",
@@ -188,7 +186,7 @@ export class M3SwitchesOverviewCardEditor extends LitElement implements Lovelace
     fireEvent(this, "config-changed", { config: this._config });
   }
 
-  private _opacityChanged(field: "tile_tint_opacity" | "accent_opacity", value: number): void {
+  private _opacityChanged(field: "tile_tint_opacity", value: number): void {
     if (!this._config) return;
     this._config = { ...this._config, [field]: value };
     fireEvent(this, "config-changed", { config: this._config });
@@ -288,7 +286,6 @@ export class M3SwitchesOverviewCardEditor extends LitElement implements Lovelace
       sort: cfg.sort ?? "name",
       show_header: cfg.show_header ?? true,
       show_count: cfg.show_count ?? true,
-      shape_by_state: cfg.shape_by_state ?? false,
       show_area: cfg.show_area ?? true,
       hide_empty_rooms: cfg.hide_empty_rooms ?? false,
     };
@@ -354,19 +351,13 @@ export class M3SwitchesOverviewCardEditor extends LitElement implements Lovelace
           <div class="panel-content">
             ${colorRow(this._t("editor_lights_on_color"), cfg.on_color, (v) => this._colorChanged("on_color", v))}
             ${colorRow(this._t("editor_lights_off_color"), cfg.off_color, (v) => this._colorChanged("off_color", v))}
-            ${opacityRow(this._t("editor_lights_tile_tint_opacity"), cfg.tile_tint_opacity, 12, (v) =>
+            ${opacityRow(this._t("editor_lights_tile_tint_opacity"), cfg.tile_tint_opacity, 40, (v) =>
               this._opacityChanged("tile_tint_opacity", v),
             )}
             ${colorRow(
               this._t("editor_lights_accent_color"),
               cfg.accent_color,
               (v) => this._colorChanged("accent_color", v),
-              {
-                label: this._t("editor_lights_accent_opacity"),
-                value: cfg.accent_opacity,
-                defaultValue: 12,
-                onChange: (v) => this._opacityChanged("accent_opacity", v),
-              },
             )}
             ${colorRow(this._t("editor_progress_text_color"), cfg.text_color, (v) => this._colorChanged("text_color", v))}
             ${colorRow(

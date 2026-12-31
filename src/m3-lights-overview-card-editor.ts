@@ -174,7 +174,6 @@ export class M3LightsOverviewCardEditor extends LitElement implements LovelaceCa
       { name: "show_count", selector: { boolean: {} } },
       { name: "show_fans", selector: { boolean: {} } },
       { name: "fans", selector: { entity: { domain: "fan", multiple: true } } },
-      { name: "shape_by_state", selector: { boolean: {} } },
       { name: "show_area", selector: { boolean: {} } },
       { name: "show_brightness_slider", selector: { boolean: {} } },
       { name: "hide_empty_rooms", selector: { boolean: {} } },
@@ -245,7 +244,6 @@ export class M3LightsOverviewCardEditor extends LitElement implements LovelaceCa
 
   private _computeLabel = (schema: SchemaEntry): string => {
     const labelMap: Record<string, TranslationKey> = {
-      shape_by_state: "editor_shape_by_state",
       auto_discover: "editor_lights_auto_discover",
       include_domains: "editor_lights_include_domains",
       include_area: "editor_lights_include_area",
@@ -364,7 +362,7 @@ export class M3LightsOverviewCardEditor extends LitElement implements LovelaceCa
     fireEvent(this, "config-changed", { config: this._config });
   }
 
-  private _opacityChanged(field: "tile_tint_opacity" | "accent_opacity", value: number): void {
+  private _opacityChanged(field: "tile_tint_opacity", value: number): void {
     if (!this._config) return;
     this._config = { ...this._config, [field]: value };
     fireEvent(this, "config-changed", { config: this._config });
@@ -470,7 +468,6 @@ export class M3LightsOverviewCardEditor extends LitElement implements LovelaceCa
       show_count: cfg.show_count ?? true,
       show_fans: cfg.show_fans ?? true,
       fans: cfg.fans,
-      shape_by_state: cfg.shape_by_state ?? false,
       show_area: cfg.show_area ?? true,
       show_brightness_slider: cfg.show_brightness_slider ?? false,
       hide_empty_rooms: cfg.hide_empty_rooms ?? false,
@@ -636,19 +633,13 @@ export class M3LightsOverviewCardEditor extends LitElement implements LovelaceCa
             ${colorRow(this._t("editor_lights_on_color"), cfg.on_color, (v) => this._colorChanged("on_color", v))}
             ${colorRow(this._t("editor_lights_fan_color"), cfg.fan_color, (v) => this._colorChanged("fan_color", v))}
             ${colorRow(this._t("editor_lights_off_color"), cfg.off_color, (v) => this._colorChanged("off_color", v))}
-            ${opacityRow(this._t("editor_lights_tile_tint_opacity"), cfg.tile_tint_opacity, 12, (v) =>
+            ${opacityRow(this._t("editor_lights_tile_tint_opacity"), cfg.tile_tint_opacity, 40, (v) =>
               this._opacityChanged("tile_tint_opacity", v),
             )}
             ${colorRow(
               this._t("editor_lights_accent_color"),
               cfg.accent_color,
               (v) => this._colorChanged("accent_color", v),
-              {
-                label: this._t("editor_lights_accent_opacity"),
-                value: cfg.accent_opacity,
-                defaultValue: 12,
-                onChange: (v) => this._opacityChanged("accent_opacity", v),
-              },
             )}
             ${colorRow(this._t("editor_progress_text_color"), cfg.text_color, (v) => this._colorChanged("text_color", v))}
             ${colorRow(

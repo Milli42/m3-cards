@@ -7,6 +7,11 @@ function templateValues(value: unknown): unknown[] {
   return [value];
 }
 
+/** Opens or closes the line that folds the closed items away. */
+function toggleFold(card: object): void {
+  Reflect.set(card, "_closedOpen", !Reflect.get(card, "_closedOpen"));
+}
+
 describe("Openings card", () => {
   afterEach(() => vi.unstubAllGlobals());
 
@@ -39,7 +44,11 @@ describe("Openings card", () => {
     expect(values).toContain("lock.front");
     expect(values).toContain("Close");
     expect(values).toContain("Lock");
-    expect(values.some((value) => typeof value === "string" && value.startsWith("chip:"))).toBe(false);
+    // Open tiles only: the closed lock waits in the fold, the sensor that
+    // does not answer is on show and not counted as closed.
+    expect(values).not.toContain("lock.back");
+    expect(values).toContain("binary_sensor.side_door");
+    expect(values).toContain("2 closed and locked");
 
     card.hass = {
       language: "en",
@@ -53,9 +62,7 @@ describe("Openings card", () => {
     const secure = templateValues(card.render());
     expect(secure).toContain("All secure");
     expect(secure).not.toContain("Unlock");
-    const expand = secure.find((value) => typeof value === "function");
-    expect(expand).toBeTypeOf("function");
-    expand?.();
+    toggleFold(card);
 
     const expanded = templateValues(card.render());
     expect(expanded).toContain("Open");
@@ -81,21 +88,45 @@ describe("Openings card", () => {
     card.hass = { states, language: "en" } as unknown as HomeAssistant;
 
     const collapsed = templateValues(card.render());
-    expect(collapsed).toContain("mdi:chevron-down");
+    expect(collapsed).toContain("Show");
+    expect(collapsed).toContain("1 closed");
     expect(collapsed).not.toContain("Open: Gate");
-    collapsed.find((value) => typeof value === "function")?.();
+    toggleFold(card);
 
     const expanded = templateValues(card.render());
-    expect(expanded).toContain("mdi:chevron-up");
+    expect(expanded).toContain("Hide");
     expect(expanded).toContain("Open: Gate");
     expect(expanded).not.toContain("Open: cover.offline");
 
     card.setConfig({ ...config, show_open_controls: false });
-    expect(templateValues(card.render())).not.toContain("mdi:chevron-down");
+    toggleFold(card);
+    expect(templateValues(card.render())).toContain("Gate");
     expect(templateValues(card.render())).not.toContain("Open: Gate");
 
     card.setConfig({ ...config, entities: ["binary_sensor.window", "cover.offline"] });
-    expect(templateValues(card.render())).not.toContain("mdi:chevron-down");
+    expect(templateValues(card.render())).not.toContain("Show");
+  });
+
+  it("folds away the unreachable sensors beyond max_chips", async () => {
+    vi.stubGlobal("window", new EventTarget());
+    const { M3OpeningsCard } = await import("./m3-openings-card");
+    class TestCard extends M3OpeningsCard {
+      public render() {
+        return super.render();
+      }
+    }
+    const last_changed = "2026-11-19T00:00:00Z";
+    const states = Object.fromEntries(["a", "b", "c"].map((name) => {
+      const entity_id = `binary_sensor.${name}`;
+      return [entity_id, { entity_id, state: "unavailable", attributes: {}, last_changed }];
+    }));
+    const card = new TestCard();
+    card.setConfig({ type: "custom:m3-openings-card", entities: Object.keys(states), max_chips: 1 });
+    card.hass = { states, language: "en" } as unknown as HomeAssistant;
+    const values = templateValues(card.render());
+    expect(values).toContain("binary_sensor.a");
+    expect(values).not.toContain("binary_sensor.b");
+    expect(values).toContain("2 unreachable");
   });
 
 });

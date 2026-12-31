@@ -6,8 +6,26 @@ Versionierung folgt [SemVer](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+### Changed
+
+- **Lights, Blinds and Switches Overview** and **Openings** share a new, more
+  compact look made for phones. The header is one line with a rolling count,
+  and tiles fill up to what they stand for: a wave at the room's brightness,
+  slats at how far the blinds are open, one segment per switch, and a door
+  left ajar for whatever is open.
+- **Openings** shows open items as tiles and folds everything closed into one
+  line. Tap Show for the closed items and their Open and Unlock buttons, which
+  used to be behind the header. `max_chips` now limits how many unreachable
+  sensors show before the rest join that line.
+- `shape_by_state` and `accent_opacity` no longer do anything on Lights and
+  Switches Overview: off tiles are always rounder, and the header icon has no
+  background. `tile_tint_opacity` sets the strength of the fill, 40 by default.
+
 ### Added
 
+- **Lights Overview** and **Blinds Overview** set a room's brightness or blind
+  position when you drag sideways on its tile. Swiping up or down still
+  scrolls. Blinds move when you let go.
 - **Lights Overview** can turn on only selected lights when you tap a room, and
   still turn the whole room off. Pick them under Switching in the editor, or
   set `toggle_on_entities`. Rooms with none selected work as before.
@@ -16,6 +34,8 @@ Versionierung folgt [SemVer](https://semver.org/lang/de/).
 
 ### Fixed
 
+- **Blinds Overview** no longer moves a blind when you let go after holding a
+  tile and the popup's slider has opened under your finger.
 - **Lights Overview** no longer toggles a light when you scroll the dashboard
   on a phone. A press only counts as a tap if the finger stays put and the
   page doesn't scroll during it, and a touch that catches a scroll to stop it
