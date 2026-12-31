@@ -17,9 +17,8 @@ import {
 } from "./const";
 import { localize, type TranslationKey } from "./localize";
 import { shouldAnimate } from "./shared/animation";
-import { binaryOverviewStyles } from "./shared/binary-overview-styles";
-import { renderCardHeader, cardHeaderStyles } from "./shared/card-header";
-import { resolveThemeColor, buildCssVars, resolveCommonColors, tintOn, foregroundOn } from "./shared/color-config";
+import { levelTileStyle, levelTileStyles, renderLevelContent, renderLevelHeader } from "./shared/level-tile";
+import { resolveThemeColor, buildCssVars, resolveCommonColors } from "./shared/color-config";
 import { buildStatePredicate, hasStateFilter } from "./shared/entity-filter";
 import { glassCardStyles, glassCardClass } from "./shared/glass-card";
 import { TapHoldGesture } from "./shared/gestures";
@@ -288,10 +287,7 @@ export class M3SwitchesOverviewCard extends TemplatedCard(LitElement) implements
     const { textColorCss, secondaryTextColorCss, cardBackgroundCss } = resolveCommonColors(cfg);
     const radius = resolveCornerRadius(cfg.radius ?? DEFAULT_SWITCHES_OVERVIEW_RADIUS, cfg.corners);
     const animClass = shouldAnimate(cfg.animation) ? "" : "no-animations";
-    const iconWellCss = tintOn(this, accentColor, cfg.accent_opacity, 12);
     const cssVars = buildCssVars({
-      "m3p-icon-color": foregroundOn(accentColor, iconWellCss),
-      "m3p-icon-bg": iconWellCss,
       "m3p-text": textColorCss,
       "m3p-secondary-text": secondaryTextColorCss,
     });
@@ -306,10 +302,14 @@ export class M3SwitchesOverviewCard extends TemplatedCard(LitElement) implements
           class="card-inner ${glassCardClass(cfg.glass_background)}"
           style=${`border-radius: ${radius};${cardBackgroundCss ? ` background: ${cardBackgroundCss};` : ""}`}
         >
-          ${cfg.show_header === false ? nothing : renderCardHeader({
+          ${cfg.show_header === false ? nothing : renderLevelHeader({
+            host: this,
+            accent: accentColor,
             icon: cfg.icon || (onSwitches ? SWITCH_ON_ICON : SWITCH_OFF_ICON),
             name: cfg.name || this._t("switches_overview_default_name"),
-            subtitle,
+            summary: subtitle,
+            count: tiles.length ? onSwitches : undefined,
+            unit: this._t("level_on"),
           })}
           ${this._renderGrid(tiles, onColor, offColor, entityView, false)}
         </div>
@@ -328,13 +328,13 @@ export class M3SwitchesOverviewCard extends TemplatedCard(LitElement) implements
 
   private _renderGrid(tiles: SwitchTile[], onColor: string, offColor: string, entityView: boolean, inPopup: boolean) {
     return tiles.length
-      ? html`<div class="room-grid ${entityView ? "entity-grid" : ""}">
-          ${repeat(tiles, (tile) => tile.key, (tile) => this._renderTile(tile, tile.onCount ? onColor : offColor, entityView, inPopup))}
+      ? html`<div class="room-grid">
+          ${repeat(tiles, (tile) => tile.key, (tile) => this._renderTile(tile, onColor, offColor, entityView, inPopup))}
         </div>`
       : html`<div class="empty-state">${this._t("switches_overview_empty")}</div>`;
   }
 
-  private _renderTile(tile: SwitchTile, color: string, entityView: boolean, inPopup: boolean) {
+  private _renderTile(tile: SwitchTile, onColor: string, offColor: string, entityView: boolean, inPopup: boolean) {
     const cfg = this._config;
     const on = tile.onCount > 0;
     const mediaPlayer = entityView && isOverviewMediaPlayer(tile.entities[0]);
@@ -342,7 +342,11 @@ export class M3SwitchesOverviewCard extends TemplatedCard(LitElement) implements
       ? (on ? "mdi:speaker" : "mdi:speaker-off")
       : (on ? SWITCH_ON_ICON : SWITCH_OFF_ICON);
     const stateLabel = this._t(on ? "lights_overview_on" : "lights_overview_off");
-    const ariaLabel = `${tile.name}: ${stateLabel}`;
+    const total = tile.entities.length;
+    const count = !tile.areaName && total > 1 && cfg?.show_count !== false
+      ? this._t("lights_overview_count").replace("{on}", String(tile.onCount)).replace("{total}", String(total))
+      : undefined;
+    const ariaLabel = `${tile.name}: ${stateLabel}${count ? `, ${count}` : ""}`;
     const listeners = this._gestures.listeners({
       onTap: () => this._tap(tile, entityView),
       onHold: inPopup ? undefined : () => this._openPopup(tile),
@@ -350,17 +354,14 @@ export class M3SwitchesOverviewCard extends TemplatedCard(LitElement) implements
         this._pressedKey = pressed ? tile.key : undefined;
       },
     });
-    const caption = tile.areaName
-      ? !inPopup && cfg?.show_area !== false ? tile.areaName : undefined
-      : cfg?.show_count !== false
-        ? this._t("lights_overview_count").replace("{on}", String(tile.onCount)).replace("{total}", String(tile.entities.length))
-        : undefined;
-
     return html`
       <div
         class="room-tile ${tile.unavailable ? "unavailable" : ""} ${on ? "is-on" : ""}
-          ${this._pressedKey === tile.key ? "pressed" : ""} ${cfg?.shape_by_state ? "shaped" : ""}"
-        style=${`--tile-color: ${color}; background: ${tintOn(this, color, cfg?.tile_tint_opacity, on ? 20 : 10)};`}
+          ${this._pressedKey === tile.key ? "pressed" : ""}"
+        style=${levelTileStyle(this, {
+          color: on ? onColor : offColor, offColor, on,
+          level: total ? (tile.onCount / total) * 100 : 0, tint: cfg?.tile_tint_opacity,
+        })}
         role="button"
         tabindex="0"
         aria-label=${ariaLabel}
@@ -372,20 +373,18 @@ export class M3SwitchesOverviewCard extends TemplatedCard(LitElement) implements
         @contextmenu=${listeners["@contextmenu"]}
         @keydown=${listeners["@keydown"]}
       >
-        <div class="tile-header">
-          <ha-icon icon=${tile.icon || stateIcon}></ha-icon>
-          <span class="tile-name">${tile.name}</span>
-        </div>
-        <div class="tile-state">
-          <ha-icon class="state-icon" icon=${stateIcon}></ha-icon>
-          <span class="state-text">${stateLabel}</span>
-          ${caption ? html`<span class="tile-secondary" title=${caption}>${caption}</span>` : nothing}
-        </div>
+        ${renderLevelContent({
+          icon: tile.icon || stateIcon,
+          name: tile.name,
+          value: on && count ? count : stateLabel,
+          sub: tile.areaName && !inPopup && cfg?.show_area !== false ? tile.areaName : undefined,
+          segments: { on: tile.onCount, total },
+        })}
       </div>
     `;
   }
 
-  static styles = [glassCardStyles, cardHeaderStyles, popupCardStyles, binaryOverviewStyles];
+  static styles = [glassCardStyles, popupCardStyles, levelTileStyles];
 }
 
 declare global {

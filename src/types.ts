@@ -3453,6 +3453,8 @@ export interface LightsOverviewManualRoomConfig {
    * should actually be switched by a tap. */
   toggle_entities?: string[];
   exclude_toggle_entities?: string[];
+  /** This room's own `toggle_on_entities`, replacing the card-wide list. */
+  toggle_on_entities?: string[];
 }
 
 // A popup only needs to narrow (never widen) the card it's scoped from, so
@@ -3484,7 +3486,7 @@ export interface LightsOverviewPopupConfig extends EntityFilterConfig {
 }
 
 export interface M3LightsOverviewCardConfig extends EntityFilterConfig, DetailModeConfig {
-  /** The outline follows the state: rounder while off, squarer while on. */
+  /** @deprecated No effect: tiles always round off when off. */
   shape_by_state?: boolean;
   type: string;
   auto_discover?: boolean;
@@ -3509,6 +3511,9 @@ export interface M3LightsOverviewCardConfig extends EntityFilterConfig, DetailMo
    * exclude_toggle_entities is a shorthand folded into this at read time. */
   toggle_filter?: EntityFilterConfig;
   exclude_toggle_entities?: string[];
+  /** The only lights a tap turns on in the rooms they belong to; turning off
+   * still reaches the whole toggle set. A room with none listed turns on all. */
+  toggle_on_entities?: string[];
   toggle_inherit_filters?: boolean;
   /** Brightness percentage when a tap turns on a dimmable light. Defaults to 100; 0 or false keeps the last brightness. */
   toggle_on_brightness?: number | false;
@@ -3524,6 +3529,7 @@ export interface M3LightsOverviewCardConfig extends EntityFilterConfig, DetailMo
   on_color?: string;
   off_color?: string;
   accent_color?: string;
+  /** @deprecated No effect: the header icon has no background. */
   accent_opacity?: number;
   tile_tint_opacity?: number;
   text_color?: string;
@@ -3555,10 +3561,12 @@ export interface M3SwitchesOverviewCardConfig extends EntityFilterConfig {
   show_count?: boolean;
   show_area?: boolean;
   hide_empty_rooms?: boolean;
+  /** @deprecated No effect: tiles always round off when off. */
   shape_by_state?: boolean;
   on_color?: string;
   off_color?: string;
   accent_color?: string;
+  /** @deprecated No effect: the header icon has no background. */
   accent_opacity?: number;
   tile_tint_opacity?: number;
   text_color?: string;
@@ -3836,7 +3844,7 @@ export interface M3OpeningsCardConfig extends DetailModeConfig {
   warn_after_minutes?: number;
   /** Below this outdoor temperature an open-too-long sensor warns. Default 10. */
   cold_below?: number;
-  /** Closed and missing sensors shown as chips before "+N". Default 4. */
+  /** Unreachable sensors shown before the rest fold away. Default 4. */
   max_chips?: number;
   /** Default action for every row and chip; an entry's own tap_action wins. */
   tap_action?: HaActionConfig;

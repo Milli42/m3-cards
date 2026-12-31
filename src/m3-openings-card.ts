@@ -1,4 +1,4 @@
-import { LitElement, html, css, nothing, type PropertyValues } from "lit";
+import { LitElement, html, css, nothing, type PropertyValues, type TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import type {
   HaActionConfig,
@@ -14,30 +14,23 @@ import {
   DEFAULT_OPENINGS_MAX_CHIPS,
   DEFAULT_OPENINGS_RADIUS,
   DEFAULT_OPENINGS_WARN_AFTER_MIN,
-  OPENINGS_CHIP_HEIGHT,
-  OPENINGS_CHIP_RADIUS,
-  OPENINGS_CHIP_TINT,
+  LEVEL_AJAR_FILL,
   OPENINGS_COLOR_CLOSED,
   OPENINGS_COLOR_MISSING,
   OPENINGS_COLOR_OPEN,
   OPENINGS_COLOR_WARN,
   OPENINGS_HISTORY_DAYS,
   OPENINGS_MOTION,
-  OPENINGS_ICON_TINT,
-  OPENINGS_ROW_TINT,
   STATUS_PILL_TINT,
-  APPLIANCE_PILL_HEIGHT,
   resolveCornerRadius,
   CARD_VERSION,
 } from "./const";
 import { localize, type TranslationKey } from "./localize";
 import { shouldAnimate } from "./shared/animation";
 import { activateOnKey } from "./shared/a11y";
+import { levelFill, levelTileStyle, levelTileStyles, renderLevelContent, renderLevelHeader } from "./shared/level-tile";
 import { buildCssVars, foregroundColor, foregroundOn, resolveCommonColors, resolveThemeColor, tintOn } from "./shared/color-config";
 import { glassCardClass, glassCardStyles } from "./shared/glass-card";
-import { cardHeaderStyles, renderCardHeader } from "./shared/card-header";
-import { compactStatusStyles } from "./shared/compact-status";
-import { listRowStyles, renderListRow } from "./shared/list-row";
 import { discoveryChangeMatters, hassChangeMatters } from "./shared/should-update";
 import { runHaAction } from "./shared/actions";
 import { openEntityDetail } from "./shared/entity-detail";
@@ -81,11 +74,10 @@ type Summary = "open" | "clear" | "incomplete" | "empty";
 
 /**
  * Windows and doors. While something is open the card leads with it: a count
- * beside the header, the open sensors as one joined group with how long each
- * has been open, longest first, and a warning when one has been open too long
- * on a cold day. Everything closed shrinks it to a single line that names the
- * last one opened. A sensor that does not answer is shown as such and never
- * counted as closed.
+ * in the header, a tile per open item with how long it has been open, longest
+ * first, and a warning when one has been open too long on a cold day. What is
+ * closed folds into one line that names the last one opened. A sensor that
+ * does not answer is shown as such and never counted as closed.
  */
 console.info(
   `%c M3-OPENINGS-CARD %c v${CARD_VERSION} `,
@@ -99,8 +91,7 @@ export class M3OpeningsCard extends TemplatedCard(LitElement) implements Lovelac
   @state() private _config?: M3OpeningsCardConfig;
   @state() private _discovered?: string[];
   @state() private _now = Date.now();
-  @state() private _chipsOpen = false;
-  @state() private _controlsOpen = false;
+  @state() private _closedOpen = false;
   private readonly _pendingActions = new Map<string, { lastChanged: string; timer?: ReturnType<typeof setTimeout> }>();
   private _registry?: HomeAssistant["entities"];
   /** From the recorder, per entity, for the readings in `_historyKey`. */
@@ -135,7 +126,7 @@ export class M3OpeningsCard extends TemplatedCard(LitElement) implements Lovelac
     };
     this._discoverKey = "";
     this._discovered = undefined;
-    this._controlsOpen = false;
+    this._closedOpen = false;
   }
 
   public getCardSize(): number {
@@ -284,7 +275,7 @@ export class M3OpeningsCard extends TemplatedCard(LitElement) implements Lovelac
     // A window that opens or closes changes the layout: a row comes or goes,
     // a chip with it, the count, the height. Measured before, played after.
     const rows = this._rows();
-    const key = [this._chipsOpen, this._controlsOpen, ...rows.map((r) => `${r.entry.entity}:${r.status}`)].join("|");
+    const key = [this._closedOpen, ...rows.map((r) => `${r.entry.entity}:${r.status}`)].join("|");
     if (this._layoutKey !== undefined && key !== this._layoutKey && shouldAnimate(this._config?.animation)) {
       const inner = this.renderRoot?.querySelector?.(".card-inner") as HTMLElement | null;
       this._easeFrom = inner?.offsetHeight ?? 0;
@@ -320,12 +311,6 @@ export class M3OpeningsCard extends TemplatedCard(LitElement) implements Lovelac
     });
   }
 
-  private _toggleChips(e: Event): void {
-    e.stopPropagation();
-    // The layout key includes the fold, so willUpdate eases it like any change
-    this._chipsOpen = !this._chipsOpen;
-  }
-
   private _deviceAction(row: OpeningRow, secure: boolean) {
     const kind = openingKind(row.entry.entity);
     if (kind === "sensor" || !row.entity) return undefined;
@@ -339,15 +324,18 @@ export class M3OpeningsCard extends TemplatedCard(LitElement) implements Lovelac
     const label = this._t(`openings_action_${service}`);
     return html`<button
       type="button"
-      class="device-action compact-action"
+      class="device-action ${secure ? "" : "icon-only"}"
       aria-label=${`${label}: ${row.name}`}
+      title=${label}
       aria-busy=${String(busy)}
       ?disabled=${busy}
       @click=${(e: Event) => {
         e.stopPropagation();
         void this._callDeviceAction(id, kind, service, lastChanged);
       }}
-    >${busy ? this._t("openings_busy") : label}</button>`;
+    ><span>${secure
+      ? busy ? this._t("openings_busy") : label
+      : html`<ha-icon icon=${busy ? "mdi:dots-horizontal" : kind === "lock" ? "mdi:lock" : "mdi:arrow-down"}></ha-icon>`}</span></button>`;
   }
 
   private async _callDeviceAction(id: string, domain: "cover" | "lock", service: string, lastChanged: string): Promise<void> {
@@ -387,10 +375,13 @@ export class M3OpeningsCard extends TemplatedCard(LitElement) implements Lovelac
       rows.filter((r) => r.status === "open"),
       this._language,
     );
-    const closed = rows.filter((r) => r.status === "closed");
-    const missing = rows.filter((r) => r.status === "missing" || r.status === "jammed");
-    const devices = closed.filter((r) => openingKind(r.entry.entity) !== "sensor");
-    const canExpand = devices.length > 0 && cfg.show_open_controls !== false;
+    const byName = (a: OpeningRow, b: OpeningRow) => a.name.localeCompare(b.name, this._language);
+    const closed = rows.filter((r) => r.status === "closed").sort(byName);
+    const jammed = rows.filter((r) => r.status === "jammed").sort(byName);
+    const missing = rows.filter((r) => r.status === "missing").sort(byName);
+    // Jammed always shows. Beyond the limit the unreachable ones join the fold.
+    const shownMissing = missing.slice(0, Math.max(0, cfg.max_chips ?? DEFAULT_OPENINGS_MAX_CHIPS));
+    const folded = [...missing.slice(shownMissing.length), ...closed];
 
     const colorOpen = resolveThemeColor(cfg.color_open ?? OPENINGS_COLOR_OPEN);
     const colorWarn = resolveThemeColor(cfg.color_warn ?? OPENINGS_COLOR_WARN);
@@ -398,32 +389,19 @@ export class M3OpeningsCard extends TemplatedCard(LitElement) implements Lovelac
     const tone =
       summary === "open" ? colorOpen : summary === "clear" ? colorClosed : OPENINGS_COLOR_MISSING;
     const { textColorCss, secondaryTextColorCss, cardBackgroundCss } = resolveCommonColors(cfg);
-    const iconBg = tintOn(this, tone, undefined, OPENINGS_ICON_TINT);
-    const rowBg = tintOn(this, colorOpen, undefined, OPENINGS_ROW_TINT);
-    const pillWarnBg = tintOn(this, colorWarn, undefined, STATUS_PILL_TINT);
-    const pillOkBg = tintOn(this, colorClosed, undefined, STATUS_PILL_TINT);
-    const chipOkBg = tintOn(this, colorClosed, undefined, OPENINGS_CHIP_TINT);
-    const chipMissingBg = tintOn(this, "var(--primary-text-color)", undefined, 8);
+    const openFill = levelFill(this, colorOpen);
+    const buttonBg = tintOn(this, colorClosed, undefined, STATUS_PILL_TINT);
 
     const vars = buildCssVars({
-      "m3p-icon-bg": iconBg,
-      "m3p-icon-color": foregroundOn(tone, iconBg, 3, this),
       "m3p-text": textColorCss,
       "m3p-secondary-text": secondaryTextColorCss,
-      "op-hero": foregroundColor(this, colorOpen, 3),
-      "op-row-bg": rowBg,
-      "op-duration-warn": foregroundOn(colorOpen, rowBg, 4.5, this),
-      "op-pill-warn-bg": pillWarnBg,
-      "op-pill-warn-ink": foregroundOn(colorWarn, pillWarnBg, 4.5, this),
-      "op-pill-ok-bg": pillOkBg,
-      "op-pill-ok-ink": foregroundOn(colorClosed, pillOkBg, 4.5, this),
-      "op-chip-ok-bg": chipOkBg,
-      "op-chip-ok-ink": foregroundOn(colorClosed, chipOkBg, 4.5, this),
-      "op-chip-missing-bg": chipMissingBg,
+      "op-warn": foregroundOn(colorWarn, openFill, 4.5, this),
+      "op-button-bg": buttonBg,
+      "op-button-ink": foregroundOn(colorClosed, buttonBg, 4.5, this),
+      "op-closed": foregroundColor(this, colorClosed, 4.5),
     });
     const radius = resolveCornerRadius(cfg.radius ?? DEFAULT_OPENINGS_RADIUS, cfg.corners);
-    const title = cfg.title ?? this._t("openings_title");
-    const subtitle = this._subtitle(summary, rows, closed, missing);
+    const subtitle = this._subtitle(summary, rows, closed, [...jammed, ...missing]);
 
     return html`
       <ha-card style=${`${vars} border-radius: ${radius};`}>
@@ -431,18 +409,23 @@ export class M3OpeningsCard extends TemplatedCard(LitElement) implements Lovelac
           class="card-inner ${glassCardClass(cfg.glass_background)} summary-${summary} ${shouldAnimate(cfg.animation) ? "" : "no-animations"}"
           style=${`border-radius: ${radius};${cardBackgroundCss ? ` background: ${cardBackgroundCss};` : ""}`}
         >
-          ${renderCardHeader({
+          ${renderLevelHeader({
+            host: this,
             icon: this._headerIcon(summary, open[0]),
-            name: title,
-            subtitle,
-            onClick: canExpand ? () => (this._controlsOpen = !this._controlsOpen) : undefined,
-            label: canExpand ? `${title}, ${summary === "clear" ? this._t("openings_all_secure") : subtitle}` : undefined,
-            expanded: canExpand ? this._controlsOpen : undefined,
-            right: this._headerRight(summary, open.length, devices.length > 0, canExpand),
+            name: cfg.title ?? this._t("openings_title"),
+            accent: tone,
+            summary: open.length ? `${open.length} ${this._t("openings_open_label")}, ${subtitle}` : subtitle,
+            count: summary === "empty" ? undefined : open.length,
+            unit: this._t("level_open"),
           })}
-          ${this._renderOpen(open, colorOpen)}
-          ${canExpand && this._controlsOpen ? this._renderSecureControls(devices, colorClosed) : nothing}
-          ${summary === "incomplete" ? this._renderChips(missing, closed) : nothing}
+          ${summary === "empty"
+            ? html`<div class="empty-state">${subtitle}</div>`
+            : html`<div class="room-grid" role="list">
+                ${open.map((row) => this._renderOpenTile(row, colorOpen))}
+                ${[...jammed, ...shownMissing].map((row) => this._renderIdleTile(row))}
+                ${folded.length ? this._renderFold(folded, closed, summary) : nothing}
+                ${this._closedOpen ? folded.map((row) => this._renderIdleTile(row)) : nothing}
+              </div>`}
         </div>
       </ha-card>
     `;
@@ -475,42 +458,38 @@ export class M3OpeningsCard extends TemplatedCard(LitElement) implements Lovelac
     ].filter(Boolean).join(" · ");
   }
 
-  private _headerRight(summary: Summary, openCount: number, secure: boolean, canExpand: boolean) {
-    const chevron = canExpand
-      ? html`<ha-icon icon=${this._controlsOpen ? "mdi:chevron-up" : "mdi:chevron-down"} aria-hidden="true"></ha-icon>`
-      : nothing;
-    if (summary === "open") {
-      return html`<div class="hero hero-line" data-motion-key="hero" aria-label=${`${openCount} ${this._t("openings_open_label")}`}>
-        <span class="hero-n" data-motion-key="hero-n" data-motion-count>${openCount}</span><span class="hero-l">${this._t("openings_open_label")}</span>
-      </div>${chevron}`;
-    }
-    if (summary === "clear") {
-      return html`<span class="pill ok" data-motion-key="pill-ok">
-        <ha-icon icon="mdi:check"></ha-icon>${this._t(secure ? "openings_all_secure" : "openings_all_closed")}
-        ${chevron}
-      </span>`;
-    }
-    return canExpand ? html`${chevron}` : undefined;
-  }
-
-  /** How long, as the row says it; and the minutes the warning compares. */
-  private _openFor(row: OpeningRow): { text: string; minutes: number } {
+  /**
+   * How long: in full for screen readers, and as short as a half-width tile
+   * needs it; and the minutes the warning compares.
+   */
+  private _openFor(row: OpeningRow): { text: string; short: string; minutes: number } {
     const state = row.entity?.state;
     if (state === "opening" || state === "closing" || state === "unlocking") {
-      return { text: this._t(`openings_state_${state}`), minutes: 0 };
+      const text = this._t(`openings_state_${state}`);
+      return { text, short: text, minutes: 0 };
     }
     const lock = openingKind(row.entry.entity) === "lock";
     if (row.older) {
+      const days = String(OPENINGS_HISTORY_DAYS);
       return {
-        text: this._t(lock ? "openings_unlocked_older" : "openings_open_older").replace("{d}", String(OPENINGS_HISTORY_DAYS)),
+        text: this._t(lock ? "openings_unlocked_older" : "openings_open_older").replace("{d}", days),
+        short: this._t("openings_older_short").replace("{d}", days),
         minutes: Number.POSITIVE_INFINITY,
       };
     }
-    if (row.since === undefined) return { text: this._t(lock ? "openings_unlocked_unknown" : "openings_open_unknown"), minutes: 0 };
+    if (row.since === undefined) {
+      const text = this._t(lock ? "openings_unlocked_unknown" : "openings_open_unknown");
+      return { text, short: text, minutes: 0 };
+    }
     const ms = this._now - row.since;
-    if (ms < 60_000) return { text: this._t(lock ? "openings_unlocked_just_now" : "openings_open_just_now"), minutes: 0 };
+    if (ms < 60_000) {
+      const text = this._t(lock ? "openings_unlocked_just_now" : "openings_open_just_now");
+      return { text, short: text, minutes: 0 };
+    }
+    const duration = formatHeldFor(row.since, this._now, this._language);
     return {
-      text: this._t(lock ? "openings_unlocked_since" : "openings_open_since").replace("{duration}", formatHeldFor(row.since, this._now, this._language)),
+      text: this._t(lock ? "openings_unlocked_since" : "openings_open_since").replace("{duration}", duration),
+      short: lock ? this._t("openings_unlocked_short").replace("{duration}", duration) : duration,
       minutes: ms / 60_000,
     };
   }
@@ -526,165 +505,211 @@ export class M3OpeningsCard extends TemplatedCard(LitElement) implements Lovelac
     return { value, label: unit ? `${n} ${unit}` : n, configured: true };
   }
 
-  /** The open sensors as one joined group: round outside, tight at the joints. */
-  private _renderOpen(open: OpeningRow[], colorOpen: string) {
-    if (open.length === 0) return nothing;
-    const cfg = this._config!;
-    const outdoor = this._outdoor();
-    return html`
-      <div class="row-list compact-rows" role="list">
-        ${open.map((row) => {
-          const { text, minutes } = this._openFor(row);
-          const sensor = openingKind(row.entry.entity) === "sensor";
-          const coldWarning = hasOutdoorWarning(row.entry.entity, row.entity?.attributes.device_class);
-          const warn = sensor || coldWarning
-            ? openingWarning({
-                openMinutes: minutes,
-                warnAfterMinutes: cfg.warn_after_minutes ?? DEFAULT_OPENINGS_WARN_AFTER_MIN,
-                outdoor: coldWarning ? outdoor.value : undefined,
-                hasOutdoorSensor: coldWarning && outdoor.configured,
-                coldBelow: cfg.cold_below ?? DEFAULT_OPENINGS_COLD_BELOW,
-              })
-            : { highlight: false, pill: false };
-          const pillLabel = warn.pill && outdoor.label ? this._t("openings_outdoor").replace("{t}", outdoor.label) : "";
-          const action = this._deviceAction(row, false);
-          return renderListRow({
-            host: this,
-            key: row.entry.entity,
-            icon: this._rowIcon(row, true),
-            iconColor: colorOpen,
-            iconBackground: tintOn(this, colorOpen, undefined, OPENINGS_ICON_TINT),
-            rowBackground: "var(--op-row-bg)",
-            label: [row.name, text, pillLabel].filter(Boolean).join(", "),
-            extraClass: warn.highlight ? "warn" : "",
-            onClick: () => this._tap(row.entry),
-            middle: html`
-              <div class="compact-row-name">${row.name}</div>
-              <div class="compact-row-sub ${warn.highlight ? "warn" : ""}">${text}</div>
-            `,
-            rightInteractive: !!action,
-            right: action || pillLabel ? html`<div class="row-end">
-              ${pillLabel
-                ? html`<span class="pill warn"><ha-icon icon="mdi:thermometer"></ha-icon>${outdoor.label}</span>`
-                : nothing}
-              ${action}
-            </div>` : undefined,
-          });
-        })}
-      </div>
-    `;
-  }
-
-  private _renderSecureControls(rows: OpeningRow[], color: string) {
-    return html`<div class="row-list compact-rows">
-      ${rows.map((row) => {
-        const state = row.entity?.state;
-        const text = this._t(state === "locking" ? "openings_state_locking" : state === "locked" ? "openings_state_locked" : "openings_state_closed");
-        return renderListRow({
-          host: this,
-          key: row.entry.entity,
-          icon: this._rowIcon(row, false),
-          iconColor: color,
-          iconBackground: tintOn(this, color, undefined, OPENINGS_ICON_TINT),
-          label: `${row.name}, ${text}`,
-          onClick: () => this._tap(row.entry),
-          middle: html`<div class="compact-row-name">${row.name}</div><div class="compact-row-sub">${text}</div>`,
-          rightInteractive: true,
-          right: this._deviceAction(row, true),
-        });
-      })}
+  /** The press handlers every tile here has: tap for details or the configured action. */
+  private _renderTile(row: OpeningRow, tile: {
+    label: string; style: string; content: TemplateResult; on?: boolean; action?: TemplateResult;
+  }) {
+    const tap = () => this._tap(row.entry);
+    // Closing and locking is an icon that fits beside the name. Opening and
+    // unlocking says so in words, and gets the full row to do it.
+    return html`<div
+      class="tile-slot ${tile.action && !tile.on ? "wide" : ""}"
+      role="listitem"
+      data-motion-key=${row.entry.entity}
+    >
+      <div
+        class="room-tile ${tile.on ? "is-on" : ""} ${tile.action ? "has-action" : ""}"
+        style=${tile.style}
+        role="button"
+        tabindex="0"
+        aria-label=${tile.label}
+        title=${tile.label}
+        @click=${tap}
+        @keydown=${activateOnKey(tap)}
+      >${tile.content}</div>
+      ${tile.action ?? nothing}
     </div>`;
   }
 
-  /** Missing sensors first — they want attention — then the closed ones; "+N" beyond the limit. */
-  private _renderChips(missing: OpeningRow[], closed: OpeningRow[]) {
-    const all = [
-      ...missing.sort((a, b) => a.name.localeCompare(b.name, this._language)),
-      ...closed.sort((a, b) => a.name.localeCompare(b.name, this._language)),
-    ];
-    if (all.length === 0) return nothing;
-    const max = Math.max(0, this._config?.max_chips ?? DEFAULT_OPENINGS_MAX_CHIPS);
-    const overflow = all.length > max;
-    const shown = overflow && !this._chipsOpen ? all.slice(0, max) : all;
-    const hidden = all.length - shown.length;
-    return html`
-      <div class="chips" role="list">
-        ${shown.map((row) => {
-          const attention = row.status !== "closed";
-          const jammed = row.status === "jammed";
-          const lock = openingKind(row.entry.entity) === "lock";
-          const label = this._t(jammed ? "openings_chip_jammed" : attention ? "openings_chip_missing" : lock ? "openings_chip_locked" : "openings_chip_closed").replace("{name}", row.name);
-          const tap = (e: Event) => {
-            e.stopPropagation();
-            this._tap(row.entry);
-          };
-          return html`<span
-            class="chip ${attention ? "missing" : "ok"}"
-            data-motion-key=${`chip:${row.entry.entity}`}
-            role="button"
-            tabindex="0"
-            aria-label=${label}
-            @click=${tap}
-            @keydown=${activateOnKey(tap)}
-          >
-            <ha-icon icon=${attention ? "mdi:alert-circle-outline" : lock ? "mdi:lock" : "mdi:check"}></ha-icon>${row.name}${jammed ? ` · ${this._t("openings_state_jammed")}` : ""}
-          </span>`;
-        })}
-        ${overflow
-          ? html`<span
-              class="chip more"
-              data-motion-key="chip:more"
-              role="button"
-              tabindex="0"
-              aria-expanded=${String(this._chipsOpen)}
-              aria-label=${this._chipsOpen ? this._t("openings_less") : this._t("openings_more").replace("{n}", String(hidden))}
-              @click=${(e: Event) => this._toggleChips(e)}
-              @keydown=${activateOnKey((e: Event) => this._toggleChips(e))}
-            >
-              ${this._chipsOpen ? html`<ha-icon icon="mdi:chevron-up"></ha-icon>` : `+${hidden}`}
-            </span>`
-          : nothing}
-      </div>
-    `;
+  private _renderOpenTile(row: OpeningRow, colorOpen: string) {
+    const cfg = this._config!;
+    const outdoor = this._outdoor();
+    const { text, short, minutes } = this._openFor(row);
+    const sensor = openingKind(row.entry.entity) === "sensor";
+    const coldWarning = hasOutdoorWarning(row.entry.entity, row.entity?.attributes.device_class);
+    const warn = sensor || coldWarning
+      ? openingWarning({
+          openMinutes: minutes,
+          warnAfterMinutes: cfg.warn_after_minutes ?? DEFAULT_OPENINGS_WARN_AFTER_MIN,
+          outdoor: coldWarning ? outdoor.value : undefined,
+          hasOutdoorSensor: coldWarning && outdoor.configured,
+          coldBelow: cfg.cold_below ?? DEFAULT_OPENINGS_COLD_BELOW,
+        })
+      : { highlight: false, pill: false };
+    const cold = warn.pill && outdoor.label ? outdoor.label : "";
+    const action = this._deviceAction(row, false);
+    return this._renderTile(row, {
+      on: true,
+      action,
+      label: [row.name, text, cold && this._t("openings_outdoor").replace("{t}", cold)].filter(Boolean).join(", "),
+      style: levelTileStyle(this, { color: colorOpen, on: true, level: LEVEL_AJAR_FILL }),
+      content: renderLevelContent({
+        icon: this._rowIcon(row, true),
+        name: row.name,
+        edge: "ajar",
+        sub: html`<span class=${warn.highlight ? "warn" : ""}>${short}${cold
+          ? html` · <ha-icon icon="mdi:thermometer"></ha-icon>${cold}`
+          : nothing}</span>`,
+      }),
+    });
+  }
+
+  /** A closed, unreachable or jammed item. Closed needs no words: the line above says so. */
+  private _renderIdleTile(row: OpeningRow) {
+    const lock = openingKind(row.entry.entity) === "lock";
+    const attention = row.status !== "closed";
+    const jammed = row.status === "jammed";
+    const label = this._t(
+      jammed ? "openings_chip_jammed" : attention ? "openings_chip_missing" : lock ? "openings_chip_locked" : "openings_chip_closed",
+    ).replace("{name}", row.name);
+    const sub = jammed
+      ? this._t("openings_state_jammed")
+      : attention
+        ? this._t("openings_state_missing")
+        : row.entity?.state === "locking" ? this._t("openings_state_locking") : undefined;
+    return this._renderTile(row, {
+      label,
+      action: attention || this._config?.show_open_controls === false ? undefined : this._deviceAction(row, true),
+      style: levelTileStyle(this, { color: OPENINGS_COLOR_MISSING, on: false, level: 0 }),
+      content: renderLevelContent({
+        icon: attention ? "mdi:alert-circle-outline" : this._rowIcon(row, false),
+        name: row.name,
+        sub,
+      }),
+    });
+  }
+
+  /** Everything that needs no attention, as one line that opens to its tiles. */
+  private _renderFold(folded: OpeningRow[], closed: OpeningRow[], summary: Summary) {
+    const secure = closed.some((r) => openingKind(r.entry.entity) !== "sensor");
+    const locked = closed.some((r) => openingKind(r.entry.entity) === "lock");
+    const hiddenMissing = folded.length - closed.length;
+    const text = summary === "clear"
+      ? this._t(secure ? "openings_all_secure" : "openings_all_closed")
+      : [
+          closed.length
+            ? this._t(locked ? "openings_closed_locked_n" : "openings_all_closed_sub").replace("{n}", String(closed.length))
+            : "",
+          hiddenMissing ? this._t("openings_missing_n").replace("{n}", String(hiddenMissing)) : "",
+        ].filter(Boolean).join(" · ");
+    const last = summary === "clear" ? this._subtitle(summary, [], closed, []) : "";
+    return html`<div class="fold-slot" role="listitem" data-motion-key="fold">
+      <button
+        type="button"
+        class="fold"
+        aria-expanded=${String(this._closedOpen)}
+        @click=${() => (this._closedOpen = !this._closedOpen)}
+      >
+        <ha-icon icon=${closed.length ? "mdi:check" : "mdi:alert-circle-outline"}></ha-icon>
+        <span class="fold-text">${text}</span>
+        <span class="fold-last">${last}</span>
+        <span class="fold-more">${this._t(this._closedOpen ? "openings_hide" : "openings_show")}</span>
+      </button>
+    </div>`;
   }
 
   static styles = [
     glassCardStyles,
-    cardHeaderStyles,
-    listRowStyles,
-    compactStatusStyles,
+    levelTileStyles,
     css`
-      ha-card {
-        color: var(--m3p-text, var(--primary-text-color));
-      }
-
       .card-inner {
         position: relative;
+      }
+
+      /* A tile that spans the row can leave half a one free: let the next
+         half-width tile fill it. */
+      .room-grid {
+        grid-auto-flow: dense;
+      }
+
+      .tile-slot {
+        position: relative;
+        min-width: 0;
+      }
+
+      .tile-slot.wide,
+      .fold-slot {
+        grid-column: 1 / -1;
+      }
+
+      .room-tile.has-action {
+        padding-inline-end: 112px;
+      }
+
+      .is-on.has-action {
+        padding-inline-end: 38px;
+      }
+
+      .device-action.icon-only {
+        width: 44px;
+        padding: 0 7px;
+      }
+
+      .device-action.icon-only span {
+        display: grid;
+        place-items: center;
+        height: 30px;
+        padding: 0;
+        line-height: 0;
+      }
+
+      .device-action ha-icon {
+        --mdc-icon-size: 17px;
         display: flex;
-        flex-direction: column;
-        gap: var(--m3-card-gap, 12px);
       }
 
-      .m3-icon-swatch {
-        transition:
-          background 400ms ease,
-          color 400ms ease;
+      .tile-sub ha-icon {
+        --mdc-icon-size: 12px;
+        display: inline-flex;
+        vertical-align: -1px;
       }
 
-      .row-end {
-        display: flex;
-        align-items: center;
-        gap: 6px;
+      .tile-sub .warn {
+        font-weight: 700;
+        color: var(--op-warn);
       }
 
+      /* Drawn smaller than it is: the full height of the tile takes the tap. */
       .device-action {
+        position: absolute;
+        inset-block: 0;
+        inset-inline-end: 0;
+        min-width: 44px;
+        max-width: 108px;
+        padding: 0 6px;
         border: 0;
-        background: var(--op-pill-ok-bg);
-        color: var(--op-pill-ok-ink);
+        background: none;
+        color: var(--op-button-ink);
         font: inherit;
-        font-size: 12px;
+        font-size: 12.5px;
         font-weight: 700;
         cursor: pointer;
+        -webkit-tap-highlight-color: transparent;
+      }
+
+      .device-action span {
+        display: block;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        padding: 0 13px;
+        border-radius: 15px;
+        line-height: 30px;
+        background: var(--op-button-bg);
+      }
+
+      .device-action:active span {
+        border-radius: 9px;
       }
 
       .device-action:disabled {
@@ -692,123 +717,61 @@ export class M3OpeningsCard extends TemplatedCard(LitElement) implements Lovelac
         cursor: default;
       }
 
-      .device-action:focus-visible {
-        outline: 2px solid var(--op-pill-ok-ink);
-        outline-offset: 2px;
+      .device-action:focus-visible,
+      .fold:focus-visible {
+        outline: 2px solid var(--op-button-ink);
+        outline-offset: -2px;
+        border-radius: 14px;
       }
 
-      /* ---- header right ---- */
-      .m3-header > ha-icon {
-        --mdc-icon-size: 20px;
-        flex-shrink: 0;
-        color: var(--m3p-secondary-text, var(--secondary-text-color));
-      }
-
-      .hero {
+      .fold {
         display: flex;
-        flex-shrink: 0;
-        color: var(--op-hero);
-      }
-
-      .pill {
-        flex-shrink: 0;
-        display: inline-flex;
         align-items: center;
-        gap: 4px;
-        height: ${APPLIANCE_PILL_HEIGHT}px;
-        padding: 0 10px 0 8px;
-        border-radius: ${APPLIANCE_PILL_HEIGHT / 2}px;
-        line-height: 1;
-        font-size: 12px;
-        font-weight: 700;
-        white-space: nowrap;
-        box-sizing: border-box;
-      }
-
-      .pill ha-icon {
-        --mdc-icon-size: 16px;
-        display: flex;
-      }
-
-      .pill.ok {
-        background: var(--op-pill-ok-bg);
-        color: var(--op-pill-ok-ink);
-      }
-
-      .pill.warn {
-        background: var(--op-pill-warn-bg);
-        color: var(--op-pill-warn-ink);
-      }
-
-      .compact-row-sub.warn {
-        color: var(--op-duration-warn);
-        font-weight: 600;
-      }
-
-      /* ---- chips ---- */
-      .chips {
-        display: flex;
-        flex-wrap: wrap;
         gap: 6px;
-      }
-
-      .chip {
-        display: inline-flex;
-        align-items: center;
-        gap: 5px;
-        height: ${OPENINGS_CHIP_HEIGHT}px;
-        padding: 0 12px 0 9px;
-        border-radius: ${OPENINGS_CHIP_RADIUS}px;
-        font-size: 13px;
-        font-weight: 600;
-        line-height: 1;
-        white-space: nowrap;
-        cursor: pointer;
         box-sizing: border-box;
-        user-select: none;
-        transition: border-radius 350ms ease;
+        width: 100%;
+        min-height: 44px;
+        /* The line is 30px to the eye; the rest only takes the tap. */
+        margin: -5px 0 -9px;
+        padding: 0 12px;
+        border: 0;
+        background: none;
+        color: var(--op-closed);
+        font: inherit;
+        font-size: 13px;
+        font-weight: 500;
+        text-align: start;
+        cursor: pointer;
+        -webkit-tap-highlight-color: transparent;
       }
 
-      .chip:active {
-        border-radius: 9px;
+      .fold[aria-expanded="true"] {
+        margin-bottom: -5px;
       }
 
-      .chip:focus-visible {
-        outline: 2px solid var(--m3p-icon-color, var(--primary-color));
-        outline-offset: 2px;
-      }
-
-      .chip ha-icon {
+      .fold ha-icon {
         --mdc-icon-size: 16px;
         display: flex;
+        flex-shrink: 0;
       }
 
-      .chip.ok {
-        background: var(--op-chip-ok-bg);
-        color: var(--op-chip-ok-ink);
+      .fold-text {
+        flex-shrink: 0;
       }
 
-      .chip.missing,
-      .chip.more {
-        background: var(--op-chip-missing-bg);
-        color: var(--m3p-text, var(--primary-text-color));
+      .fold-last,
+      .fold-more {
+        color: var(--m3p-secondary-text);
+        opacity: 0.7;
       }
 
-      .chip.more {
-        padding: 0 12px;
-        font-variant-numeric: tabular-nums;
-      }
-
-      .no-animations .chip,
-      .no-animations .m3-icon-swatch {
-        transition: none;
-      }
-
-      @media (prefers-reduced-motion: reduce) {
-        .chip,
-        .m3-icon-swatch {
-          transition: none;
-        }
+      .fold-last {
+        flex: 1;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-size: 12px;
       }
     `,
   ];

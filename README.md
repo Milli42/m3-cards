@@ -5520,10 +5520,9 @@ reacts to being tapped away.
 
 ## M3 Lights Overview Card
 
-A room-by-room light overview, on the same pattern as Climate Overview above
-(the two are meant to sit stacked on a dashboard): one tile per room with its
-on/off state and count, or a flat list of every light. A tap toggles the
-room's lights; hold opens a popup.
+A room-by-room light overview, compact enough for a phone: one tile per room,
+or a flat list of every light. Each tile fills up to its brightness. Tap to
+toggle the room, drag sideways to dim it, hold to open a popup.
 
 <img src="docs/images/lights-overview-card.png" alt="Lights Overview Card" width="440">
 <img src="docs/images/lights-overview-card-popup.png" alt="Lights Overview Card, popup" width="440">
@@ -5553,6 +5552,18 @@ auto_discover: true
   `prefer_groups` counts only the group, `prefer_members` only the members.
   Default `all` counts both.
 
+### Brightness at a glance
+
+A tile's fill and percentage show the average brightness of the dimmable
+lights that are on. The dots under the name are the room's lights, lit for
+those that are on. A room with more than six shows "3/12" instead.
+
+Drag sideways anywhere on a tile to dim it. The level moves on from where it
+stands, so a drag never jumps, and swiping up or down still scrolls the page.
+A drag changes the lights that are already on. In a dark room it brings up the
+dimmable lights a tap would turn on. Drag all the way left to turn them off.
+Lights excluded from the room toggle are left alone.
+
 ### Fans
 
 When fans are available, the first tile shows how many are on. Fans are
@@ -5560,7 +5571,7 @@ discovered across the whole home, including entities without an area.
 `exclude_entities` and `exclude_labels` apply to fans independently of the
 room filters. Set `fans` to an explicit list of entity IDs to replace fan
 discovery, or set `show_fans: false` to hide the tile. The header shows the
-number of fans on alongside the room and light counts.
+number of fans on beside the number of lights.
 
 Tap or hold the Fans tile to open its fan controls. Tap an individual fan
 to toggle it. Fans with adjustable speed get a pill slider that follows
@@ -5581,9 +5592,24 @@ toggle. `toggle_inherit_filters: false` makes `toggle_filter` stand alone
 instead of narrowing the display filter. A manual room's `toggle_entities`
 defaults to its `entities`.
 
+To turn on only some of a room's lights but still turn all of them off, list
+the ones that should come on in `toggle_on_entities`:
+
+```yaml
+type: custom:m3-lights-overview-card
+toggle_on_entities:
+  - light.living_room_lamp
+```
+
+With every light in the living room off, a tap turns on just the lamp. With any
+of them on, a tap turns the whole room off. Rooms with no light in the list
+keep turning on everything. A manual room can set its own `toggle_on_entities`,
+which replaces the card-wide list for that room. A light that is also in
+`exclude_toggle_entities` stays excluded in both directions.
+
 Every visible light in the default grid popup's entity view can be toggled
 individually, even if a global or manual room exclusion, `toggle_filter`, or
-`toggle_entities` keeps it out of the main room toggle.
+`toggle_entities` keeps it out of the main room toggle. `toggle_on_entities` doesn't apply there either.
 
 ### Tap, hold and the popup
 
@@ -5616,20 +5642,20 @@ sliders on a standalone card in `entities` view, set
 | `include_labels` / `exclude_labels` | list\<string\> | – | Label filter for auto-discovery |
 | `include_state` / `exclude_state` | list\<string\> | – | State filter (`on`/`off`/`unavailable`/`unknown`, or a custom value) |
 | `group_handling` | `all` \| `prefer_groups` \| `prefer_members` | `all` | How a `light.group` and its members are counted |
-| `rooms` | list (`name`, `icon`, `entities`, `toggle_entities`) | – | Manual room list instead of auto-discovery |
+| `rooms` | list (`name`, `icon`, `entities`, `toggle_entities`, `toggle_on_entities`) | – | Manual room list instead of auto-discovery |
 | `name` / `icon` | string | "Lights" / `mdi:lightbulb-group` | Header |
 | `view` | `rooms` \| `entities` | `rooms` | Tile per room, or a flat per-light list |
 | `sort` | `name` \| `area` \| `on_first` | `name` | Tile order |
 | `show_header` | boolean | `true` | Card header |
-| `show_count` | boolean | `true` | "N/total" next to the state on a multi-light or Fans tile |
+| `show_count` | boolean | `true` | A dot per light on a multi-light or Fans tile, or "N/total" beyond six |
 | `show_fans` | boolean | `true` | Show the Fans tile before the light tiles when fans are available |
 | `fans` | list\<string\> | auto-discovered | Explicit fan entity IDs. An empty list disables fan discovery |
-| `shape_by_state` | boolean | `false` | A tile whose lights are all off rounds out; one with a light on keeps its corners |
 | `show_brightness_slider` | boolean | `false` | Show brightness sliders for dimmable lights in `entities` view |
 | `show_area` | boolean | `true` | Room name caption in `entities` view |
 | `hide_empty_rooms` | boolean | `false` | Drop rooms with no matching lights |
 | `toggle_filter` | object (same fields as the display filter) | – | Narrower filter for what a tap actually switches |
 | `exclude_toggle_entities` | list\<string\> | – | Show these entities and exclude them from the main card's toggle |
+| `toggle_on_entities` | list\<string\> | – | The only lights a room tap turns on. Turning off still switches the whole room; rooms with none listed turn on all |
 | `toggle_on_brightness` | number or `false` | `100` | Brightness percentage for dimmable lights turned on by a room or entity tile. Use `0` or `false` to keep the last brightness |
 | `toggle_inherit_filters` | boolean | `true` | Whether `toggle_filter` narrows the display filter or stands alone |
 | `toggle_group_handling` | `all` \| `prefer_groups` \| `prefer_members` | `group_handling` | `group_handling`, applied to the toggle set instead |
@@ -5638,8 +5664,8 @@ sliders on a standalone card in `entities` view, set
 | `popup.show_brightness_slider` | boolean | `true` | Show brightness sliders in the default grid popup’s entity view |
 | `on_color` / `off_color` | string | theme default | Tile color by state |
 | `fan_color` | string | `#00BCD4` | Theme color name or CSS color for active fan tiles and fan speed sliders |
-| `accent_color` / `accent_opacity` | string / number | theme default / `12` | Header icon accent |
-| `tile_tint_opacity` | number | – | Tile background tint strength |
+| `accent_color` | string | `on_color` | Header icon and count |
+| `tile_tint_opacity` | number | `40` (less on a light theme) | Strength of the fill, in percent |
 | `text_color` / `secondary_text_color` | string | theme default | Room names/values vs. secondary text |
 | `card_background` | string | glass/solid background | Card background |
 | `animation` | `auto` \| `on` \| `off` | `auto` | Respects `prefers-reduced-motion` |
@@ -5651,8 +5677,11 @@ sliders on a standalone card in `entities` view, set
 ## M3 Switches Overview Card
 
 A room-by-room overview of Home Assistant switches, input booleans, and optional
-media players. Each room tile shows its on/off state and how many entities are
-on. The header counts active rooms and entities.
+media players. Each room tile is split into one segment per entity, filled for
+those that are on, and shows the count. The header counts the entities that are
+on.
+
+<img src="docs/images/switches-overview-card.png" alt="Switches Overview Card" width="440">
 
 <details>
 <summary>Configuration, examples & options</summary>
@@ -5724,11 +5753,10 @@ rooms:
 | `show_count` | boolean | `true` | Show the on/total count on room tiles |
 | `show_area` | boolean | `true` | Show the room name in the entities view |
 | `hide_empty_rooms` | boolean | `false` | Hide rooms without matching entities |
-| `shape_by_state` | boolean | `false` | Round off tiles and square on tiles |
 | `on_color` | string | `#4CAF50` | Active tile color as a theme color name or CSS color |
 | `off_color` | string | Theme default | Off tile color as a theme color name or CSS color |
-| `accent_color` | string | `on_color` | Header icon accent as a theme color name or CSS color |
-| `tile_tint_opacity` / `accent_opacity` | number | — | Tile and header icon background tint percentages |
+| `accent_color` | string | `on_color` | Header icon and count as a theme color name or CSS color |
+| `tile_tint_opacity` | number | `40` (less on a light theme) | Strength of the fill, in percent |
 | `text_color` / `secondary_text_color` / `card_background` | string | Theme default | Override card text and background colors |
 | `glass_background` | boolean | `true` | Enable the glass background |
 | `radius` / `corners` | number / object | Theme default | Set the card radius or individual corners |
@@ -5738,9 +5766,11 @@ rooms:
 
 ## M3 Blinds Overview Card
 
-See your blinds at a glance, grouped by Home Assistant area or shown as individual tiles. In the default room view, tap a room tile to close its blinds if any are open, even partly, or open them if they all report closed. A room with an unavailable blind will not open as a group until all its blinds report closed. Press and hold the tile, or use its controls icon, to open a popup for individual blinds without moving them. In individual view, tapping a blind opens its controls directly.
+See your blinds at a glance, grouped by Home Assistant area or shown as individual tiles. In the default room view, tap a room tile to close its blinds if any are open, even partly, or open them if they all report closed. A room with an unavailable blind will not open as a group until all its blinds report closed. Each tile fills up to how far open its blinds are. Drag sideways on a tile to move the blinds that accept a position; the command goes out when you let go. Swiping up or down still scrolls the page. Press and hold the tile to open a popup for individual blinds without moving them. In individual view, tapping a blind opens its controls directly.
 
 The popup offers Open, Stop, Close, and a position slider only when the selected cover supports them. The slider also needs a reported position. Home Assistant uses `0%` for fully closed and `100%` for fully open.
+
+<img src="docs/images/blinds-overview-card.png" alt="Blinds Overview Card" width="440">
 
 ```yaml
 type: custom:m3-blinds-overview-card
@@ -7922,8 +7952,8 @@ tap does. The swipe style ignores `confirm`: its slide is the confirmation.
 ## M3 Openings Card
 
 Track windows, doors, gates, garages and locks in one card. Open and unlocked
-items show how long they have held that state. When everything is closed and
-locked, the card folds to one line.
+items show how long they have held that state. Everything closed and locked
+folds into one line.
 
 <img src="docs/images/openings-card.png" alt="Openings Card" width="440">
 
@@ -7969,24 +7999,23 @@ A list turns discovery off; `auto_discover: true` turns it back on.
 
 ### What it shows
 
-- **Open or unlocked:** the header counts closed covers, closed sensors and
-  locked locks together. Rows show how long each item has been open or
-  unlocked, using recorder history when available. Covers show Opening or
-  Closing while moving. Use **Close** or **Lock** to act directly from the row.
+- **Open or unlocked:** the header counts what is open. Each open or unlocked
+  item gets a tile with how long it has been that way, longest first, using
+  recorder history when available. Covers show Opening or Closing while
+  moving. Use the arrow or lock button on a tile to close or lock it directly.
 - **Cold warning:** a door or window binary sensor, or a door, gate or garage
-  cover, shows an outdoor-temperature pill after `warn_after_minutes` when
-  the reading is below `cold_below`. Without a usable outdoor reading,
-  eligible rows highlight the duration on time alone.
-- **Incomplete status:** when there are no open or unlocked items, unavailable
-  and jammed items appear first as warning chips, followed by closed or locked
-  items. When anything is open or unlocked, the card prioritizes those rows.
-- **All closed or secure:** the card shows one line with an **All closed** pill,
-  or **All secure** when the list includes a cover or lock.
-- **Open and Unlock:** when a closed cover or locked lock is available, tap
-  the header chevron to reveal its controls, even while another item is open
-  or unavailable. Tap the header again to fold the controls away. Device
-  buttons send their commands immediately, separately from the row's tap action.
-- Tap a row or chip to open details or run the configured `tap_action`.
+  cover, adds the outdoor temperature after `warn_after_minutes` when the
+  reading is below `cold_below`. Without a usable outdoor reading, eligible
+  tiles highlight the duration on time alone.
+- **Unreachable or jammed:** these get a tile of their own and never count as
+  closed. Beyond `max_chips`, unreachable sensors join the fold.
+- **Closed:** one line says how many items are closed. Tap **Show** for their
+  tiles, with **Open** and **Unlock** buttons on closed covers and locked
+  locks. Device buttons send their commands immediately, separately from the
+  tile's tap action.
+- **All closed or secure:** the line reads **All closed**, or **All secure**
+  when the list includes a cover or lock, and names the last item opened.
+- Tap a tile to open details or run the configured `tap_action`.
 
 ### Options
 
@@ -7997,13 +8026,13 @@ A list turns discovery off; `auto_discover: true` turns it back on.
 | `include_area`, `include_label`, `exclude_entities` | — | Narrow discovery |
 | `include_covers` | `true` | Discover garage, gate and door covers |
 | `include_locks` | `true` | Discover lock entities |
-| `show_open_controls` | `true` | Let the header expand to show Open and Unlock buttons |
+| `show_open_controls` | `true` | Show Open and Unlock buttons on closed items |
 | `title`, `icon` | "Windows and doors", by state | Header |
 | `outdoor_temperature` | — | Temperature sensor for the cold warning |
-| `warn_after_minutes` | `15` | Minutes open before a row warns |
+| `warn_after_minutes` | `15` | Minutes open before a tile warns |
 | `cold_below` | `10` | Outdoor temperature below which it warns |
-| `max_chips` | `4` | Chips before "+N" when the status is incomplete |
-| `tap_action` | `more-info` | For every row and chip |
+| `max_chips` | `4` | Unreachable sensors shown before the rest join the fold |
+| `tap_action` | `more-info` | For every tile |
 | `color_open`, `color_warn`, `color_closed` | amber, red, green | The three states |
 | `card_background`, `text_color`, `secondary_text_color` | — | The card's own colours |
 | `animation`, `haptics`, `glass_background`, `radius`, `corners`, `detail_mode` | — | The usual shared options |

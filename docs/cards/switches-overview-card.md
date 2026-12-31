@@ -9,8 +9,11 @@ section_order: 36.5
 ---
 
 A room-by-room overview of Home Assistant switches, input booleans, and optional
-media players. Each room tile shows its on/off state and how many entities are
-on. The header counts active rooms and entities.
+media players. Each room tile is split into one segment per entity, filled for
+those that are on, and shows the count. The header counts the entities that are
+on.
+
+<img src="docs/images/switches-overview-card.png" alt="Switches Overview Card" width="440">
 
 <details>
 <summary>Configuration, examples & options</summary>
@@ -82,11 +85,10 @@ rooms:
 | `show_count` | boolean | `true` | Show the on/total count on room tiles |
 | `show_area` | boolean | `true` | Show the room name in the entities view |
 | `hide_empty_rooms` | boolean | `false` | Hide rooms without matching entities |
-| `shape_by_state` | boolean | `false` | Round off tiles and square on tiles |
 | `on_color` | string | `#4CAF50` | Active tile color as a theme color name or CSS color |
 | `off_color` | string | Theme default | Off tile color as a theme color name or CSS color |
-| `accent_color` | string | `on_color` | Header icon accent as a theme color name or CSS color |
-| `tile_tint_opacity` / `accent_opacity` | number | — | Tile and header icon background tint percentages |
+| `accent_color` | string | `on_color` | Header icon and count as a theme color name or CSS color |
+| `tile_tint_opacity` | number | `40` (less on a light theme) | Strength of the fill, in percent |
 | `text_color` / `secondary_text_color` / `card_background` | string | Theme default | Override card text and background colors |
 | `glass_background` | boolean | `true` | Enable the glass background |
 | `radius` / `corners` | number / object | Theme default | Set the card radius or individual corners |

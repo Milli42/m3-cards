@@ -2225,14 +2225,30 @@ export const DEFAULT_CHIP_BUTTONS_RADIUS = RADIUS.card;
 export const CHIP_BUTTON_HEIGHT = 34;
 export const CHIP_BUTTON_ICON_SIZE = 18;
 
+// ---- Level tiles: Lights, Blinds and Switches Overview, Openings ------------
+export const LEVEL_TILE_HEIGHT = HEIGHT.segmented;
+export const LEVEL_TILE_RADIUS_ON = 14;
+export const LEVEL_TILE_RADIUS_PRESSED = 10;
+export const LEVEL_GRID_GAP = 5;
+// Two columns on every phone, including one half of an unfolded one (about
+// 290px of content), and a third only once each of them has room for a name.
+export const LEVEL_GRID_MIN_COL = 132;
+export const LEVEL_GRID_ROOMY_COL = 170;
+/** Share of the accent in a tile's fill, and of the off color in its surface. */
+export const LEVEL_FILL_TINT = 40;
+/** On a light theme the same share comes out as a solid block of color. */
+export const LEVEL_FILL_TINT_LIGHT = 16;
+export const LEVEL_OFF_TINT = 10;
+/** A tile that is on shows at least this much, so 1% does not look off. */
+export const LEVEL_MIN_FILL = 10;
+/** Beyond these the marks get too small to count, and the tile says "3/12". */
+export const LEVEL_DOTS_MAX = 6;
+export const LEVEL_SEGMENTS_MAX = 10;
+/** How far an open window's or door's fill reaches. It is open, not half open. */
+export const LEVEL_AJAR_FILL = 86;
+
 export const DEFAULT_LIGHTS_OVERVIEW_RADIUS = RADIUS.card;
 export const DEFAULT_LIGHTS_OVERVIEW_ICON = "mdi:lightbulb-group";
-export const LIGHTS_OVERVIEW_GRID_GAP = CLIMATE_OVERVIEW_GRID_GAP;
-export const LIGHTS_OVERVIEW_GRID_MIN_COL = CLIMATE_OVERVIEW_GRID_MIN_COL;
-// Wider than the room grid above it: this one holds individual lights with
-// their names, not a room's summary.
-export const LIGHTS_OVERVIEW_ENTITY_GRID_MIN_COL = 140;
-export const LIGHTS_OVERVIEW_TILE_RADIUS = CLIMATE_OVERVIEW_TILE_RADIUS;
 export const LIGHTS_OVERVIEW_COLOR_ON = PALETTE.light;
 export const LIGHTS_OVERVIEW_FAN_COLOR = "#00BCD4";
 export const LIGHTS_OVERVIEW_COLOR_OFF = PALETTE.off;
@@ -3230,13 +3246,8 @@ export const OPENINGS_GROUP_RADIUS_OUTER = RADIUS.row;
 export const OPENINGS_GROUP_RADIUS_INNER = RADIUS.segmentInner;
 export const OPENINGS_GROUP_RADIUS_PRESSED = RADIUS.rowActive;
 export const OPENINGS_GROUP_GAP = SPACING.segmentGap;
-/** The open rows' wash and the icon wells, as a share of the amber. */
-export const OPENINGS_ROW_TINT = 10;
+/** The icon wells, as a share of the amber. */
 export const OPENINGS_ICON_TINT = 20;
-/** The closed and missing chips. */
-export const OPENINGS_CHIP_HEIGHT = 30;
-export const OPENINGS_CHIP_RADIUS = RADIUS.chip;
-export const OPENINGS_CHIP_TINT = 14;
 /** The count of open sensors beside the header. */
 export const OPENINGS_HERO_SIZE = 34;
 /** How far back the card looks for when a sensor really opened or closed. */

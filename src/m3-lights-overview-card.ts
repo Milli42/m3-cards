@@ -18,11 +18,12 @@ import {
   LIGHTS_OVERVIEW_FAN_COLOR,
   LIGHTS_OVERVIEW_COLOR_OFF,
   resolveCornerRadius,
+  LEVEL_DOTS_MAX,
+  LEVEL_OFF_TINT,
   LIGHT_THROTTLE_MS,
 } from "./const";
-import { resolveThemeColor, buildCssVars, resolveCommonColors, tintOn, foregroundOn } from "./shared/color-config";
+import { resolveThemeColor, buildCssVars, resolveCommonColors, tintOn } from "./shared/color-config";
 import { glassCardStyles, glassCardClass } from "./shared/glass-card";
-import { renderCardHeader, cardHeaderStyles } from "./shared/card-header";
 import { shouldAnimate } from "./shared/animation";
 import { discoverLightRooms, overviewFanIds, type DiscoveredLightRoom } from "./shared/ha-registry";
 import {
@@ -49,10 +50,11 @@ import { localize, type TranslationKey } from "./localize";
 import { TemplatedCard } from "./shared/templated-card";
 import { openEntityDetail } from "./shared/entity-detail";
 import { DragThrottle } from "./shared/drag-throttle";
-import { splitLightTurnOnTargets } from "./shared/light-brightness";
+import { isDimmableLight, splitLightTurnOnTargets } from "./shared/light-brightness";
 import { entityLevel, type EntityLevel } from "./shared/entity-level";
 import { capturePointer, sliderPointer, SLIDER_TOUCH_ACTION } from "./shared/slider-intent";
-import { binaryOverviewStyles } from "./shared/binary-overview-styles";
+import { LevelDrag } from "./shared/level-drag";
+import { levelTileStyle, levelTileStyles, renderLevelContent, renderLevelHeader } from "./shared/level-tile";
 import { stopSwipe } from "./shared/swipe";
 
 console.info(
@@ -69,6 +71,8 @@ interface LightsOverviewTile {
   icon: string;
   entities: string[];
   switchable: string[];
+  /** What a tap turns on, when that is narrower than `switchable`. */
+  turnOn?: string[];
   onCount: number;
   total: number;
   unavailable: boolean;
@@ -114,6 +118,9 @@ export class M3LightsOverviewCard extends TemplatedCard(LitElement) implements L
   private _popupCardKey?: string;
   private _detailCard = new DetailCardController();
   private _fanPopup = false;
+  private readonly _tileDrag = new LevelDrag(this);
+  /** Tile keys as last shown. */
+  private _order: string[] = [];
   private readonly _levelDrags = new Map<string, { slider: HTMLElement; value: number; throttle: DragThrottle<number> }>();
 
   public static async getConfigElement(): Promise<LovelaceCardEditor> {
@@ -155,6 +162,7 @@ export class M3LightsOverviewCard extends TemplatedCard(LitElement) implements L
     this._gestures.cancel();
     for (const drag of this._levelDrags.values()) drag.throttle.clear();
     this._levelDrags.clear();
+    this._tileDrag.clear();
     this._closePopup();
   }
 
@@ -196,6 +204,7 @@ export class M3LightsOverviewCard extends TemplatedCard(LitElement) implements L
       toggleFilter,
       groupHandling: cfg.group_handling ?? "all",
       toggleGroupHandling: cfg.toggle_group_handling ?? cfg.group_handling ?? "all",
+      toggleOnEntities: cfg.toggle_on_entities ?? [],
     });
     if (key === this._lastDiscoverKey) return;
     this._lastDiscoverKey = key;
@@ -206,6 +215,7 @@ export class M3LightsOverviewCard extends TemplatedCard(LitElement) implements L
       toggleFilter,
       groupHandling: cfg.group_handling,
       toggleGroupHandling: cfg.toggle_group_handling,
+      toggleOnEntities: cfg.toggle_on_entities,
     })
       .then((rooms) => {
         this._discovered = rooms;
@@ -234,13 +244,19 @@ export class M3LightsOverviewCard extends TemplatedCard(LitElement) implements L
     const rooms = cfg.rooms?.length
       ? cfg.rooms.map((r, i) => {
           const exclude = new Set([...(r.exclude_toggle_entities ?? []), ...excludeToggleGlobal]);
-          const toggleSource = r.toggle_entities ?? r.entities ?? [];
+          const mayToggle = (id: string) => isRoomEntity(id) && !exclude.has(id);
+          const toggleSource = (r.toggle_entities ?? r.entities ?? []).filter(mayToggle);
+          const toggleOn = r.toggle_on_entities?.length
+            ? r.toggle_on_entities.filter(mayToggle)
+            : toggleSource.filter((id) => cfg.toggle_on_entities?.includes(id));
           return {
             key: `manual:${i}`,
             name: r.name,
             icon: r.icon,
             entities: (r.entities ?? []).filter(isRoomEntity).filter(showState),
-            toggleEntities: toggleSource.filter(isRoomEntity).filter((id) => !exclude.has(id)).filter(toggleState),
+            // Whatever a tap turns on, the next tap has to be able to turn off.
+            toggleEntities: [...new Set([...toggleSource, ...toggleOn])].filter(toggleState),
+            toggleOnEntities: toggleOn,
             areaId: undefined as string | undefined,
           };
         })
@@ -250,6 +266,7 @@ export class M3LightsOverviewCard extends TemplatedCard(LitElement) implements L
           icon: r.icon,
           entities: r.entities.filter(showState),
           toggleEntities: r.toggleEntities.filter(toggleState),
+          toggleOnEntities: r.toggleOnEntities,
           areaId: r.areaId as string | undefined,
         }));
 
@@ -290,12 +307,16 @@ export class M3LightsOverviewCard extends TemplatedCard(LitElement) implements L
       .map((room): LightsOverviewTile => {
         const entities = room.entities.filter((id) => !!hass.states[id]);
         const onCount = entities.filter((id) => hass.states[id]?.state === "on").length;
+        const turnOn = room.toggleOnEntities.filter((id) => !!hass.states[id]);
         return {
           key: room.key,
           name: room.name,
           icon: room.icon || guessRoomIcon(room.name),
           entities,
           switchable: room.toggleEntities.filter((id) => !!hass.states[id]),
+          // The state filter comes after the "any listed?" check: a listed
+          // light it drops must not make the room fall back to turning on all.
+          turnOn: turnOn.length ? turnOn.filter(toggleState) : undefined,
           onCount,
           total: entities.length,
           unavailable: entities.length === 0,
@@ -329,6 +350,11 @@ export class M3LightsOverviewCard extends TemplatedCard(LitElement) implements L
   }
 
   private _sortTiles(tiles: LightsOverviewTile[]): LightsOverviewTile[] {
+    // A tile dragged up from off must not jump to the front under the finger.
+    if (this._tileDrag.active) {
+      const place = (tile: LightsOverviewTile) => this._order.indexOf(tile.key);
+      return [...tiles].sort((a, b) => place(a) - place(b));
+    }
     const sort = this._config?.sort ?? "name";
     if (sort === "on_first") {
       return [...tiles].sort(
@@ -361,7 +387,7 @@ export class M3LightsOverviewCard extends TemplatedCard(LitElement) implements L
     }
 
     const { dimmable, remaining, brightness } = splitLightTurnOnTargets(
-      tile.switchable,
+      tile.turnOn ?? tile.switchable,
       hass.states,
       this._config?.toggle_on_brightness,
     );
@@ -371,6 +397,41 @@ export class M3LightsOverviewCard extends TemplatedCard(LitElement) implements L
     if (remaining.length) {
       hass.callService("homeassistant", "turn_on", {}, { entity_id: remaining });
     }
+  }
+
+  /** How bright the lit part of a tile is: the average of what is on and can dim, or 100 if nothing can. */
+  private _tileLevel(tile: LightsOverviewTile): { level: number; dimmable: boolean } {
+    const levels = tile.entities.flatMap((id) => {
+      const entity = this.hass?.states[id];
+      return (entity?.state === "on" && entityLevel(entity)?.value) || [];
+    });
+    if (!levels.length) return { level: tile.onCount ? 100 : 0, dimmable: false };
+    return { level: Math.round(levels.reduce((sum, value) => sum + value, 0) / levels.length), dimmable: true };
+  }
+
+  /**
+   * The lights a drag across the tile dims: those already on, or in a dark
+   * room the ones a tap would turn on. Lights a tap may not switch are left
+   * alone here too.
+   */
+  private _dimTargets(tile: LightsOverviewTile): string[] {
+    const states = this.hass?.states ?? {};
+    const reachable = (id: string) => {
+      const entity = states[id];
+      return !!entity && isDimmableLight(entity) && entity.state !== "unavailable" && entity.state !== "unknown";
+    };
+    const lit = tile.switchable.filter((id) => reachable(id) && states[id].state === "on");
+    return lit.length ? lit : (tile.turnOn ?? tile.switchable).filter(reachable);
+  }
+
+  private _dim(targets: string[], level: number, released: boolean): void {
+    // Dragged all the way down is off, but only once the finger lets go: on
+    // the way there it is just the dimmest the light can do.
+    if (level === 0 && released) {
+      this.hass?.callService("light", "turn_off", {}, { entity_id: targets });
+      return;
+    }
+    this.hass?.callService("light", "turn_on", { brightness_pct: Math.max(1, level) }, { entity_id: targets });
   }
 
   private _defaultAction(kind: ActionKind): HaActionConfig {
@@ -478,6 +539,7 @@ export class M3LightsOverviewCard extends TemplatedCard(LitElement) implements L
         include_state: undefined,
         exclude_state: undefined,
         exclude_toggle_entities: undefined,
+        toggle_on_entities: undefined,
         toggle_filter: undefined,
         tap_action: { action: "toggle" },
         hold_action: { action: "more-info" },
@@ -508,6 +570,7 @@ export class M3LightsOverviewCard extends TemplatedCard(LitElement) implements L
       ...merged,
       ...scoped,
       exclude_toggle_entities: undefined,
+      toggle_on_entities: undefined,
       toggle_filter: undefined,
       toggle_inherit_filters: undefined,
       view,
@@ -571,9 +634,9 @@ export class M3LightsOverviewCard extends TemplatedCard(LitElement) implements L
     const cfg = this._config;
     if (!cfg) return [];
     if (cfg.rooms?.length) {
-      return cfg.rooms.flatMap((r) => [...(r.entities ?? []), ...(r.toggle_entities ?? r.entities ?? [])]);
+      return cfg.rooms.flatMap((r) => [...(r.entities ?? []), ...(r.toggle_entities ?? r.entities ?? []), ...(r.toggle_on_entities ?? [])]);
     }
-    return this._discovered.flatMap((r) => [...r.entities, ...r.toggleEntities]);
+    return this._discovered.flatMap((r) => [...r.entities, ...r.toggleEntities, ...r.toggleOnEntities]);
   }
 
   protected shouldUpdate(changed: PropertyValues): boolean {
@@ -608,6 +671,7 @@ export class M3LightsOverviewCard extends TemplatedCard(LitElement) implements L
 
     const view = this._config.view ?? "rooms";
     const tiles = this._sortTiles(this._buildTiles());
+    this._order = tiles.map((tile) => tile.key);
     const fans = this._fanTile();
     const onRooms = tiles.filter((t) => t.onCount > 0).length;
     const onLights = tiles.reduce((sum, t) => sum + t.onCount, 0);
@@ -637,14 +701,15 @@ export class M3LightsOverviewCard extends TemplatedCard(LitElement) implements L
     const offColor = this._config.off_color ? resolveThemeColor(this._config.off_color) : LIGHTS_OVERVIEW_COLOR_OFF;
     const accentColor = this._config.accent_color ? resolveThemeColor(this._config.accent_color) : onColor;
 
+    const fansOn = fans?.onCount
+      ? this._t(fans.onCount === 1 ? "level_fan" : "level_fans").replace("{count}", String(fans.onCount))
+      : undefined;
+
     const { textColorCss, secondaryTextColorCss, cardBackgroundCss } = resolveCommonColors(this._config);
     const radius = resolveCornerRadius(this._config.radius ?? DEFAULT_LIGHTS_OVERVIEW_RADIUS, this._config.corners);
     const animClass = shouldAnimate(this._config.animation) ? "" : "no-animations";
 
-    const iconWellCss = tintOn(this, accentColor, this._config.accent_opacity, 12);
     const cssVars = buildCssVars({
-      "m3p-icon-color": foregroundOn(accentColor, iconWellCss),
-      "m3p-icon-bg": iconWellCss,
       "m3p-text": textColorCss,
       "m3p-secondary-text": secondaryTextColorCss,
     });
@@ -655,16 +720,17 @@ export class M3LightsOverviewCard extends TemplatedCard(LitElement) implements L
           class="card-inner ${glassCardClass(this._config.glass_background)} ${animClass}"
           style=${`border-radius: ${radius};${cardBackgroundCss ? ` background: ${cardBackgroundCss};` : ""}`}
         >
-          ${this._config.show_header === false ? nothing : renderCardHeader({ icon, name, subtitle })}
+          ${this._config.show_header === false ? nothing : renderLevelHeader({
+            host: this, icon, name, accent: accentColor, summary: subtitle,
+            count: tiles.length || fans ? onLights : undefined, unit: this._t("level_on"), extra: fansOn,
+          })}
 
           ${tiles.length === 0 && !fans
             ? html`<div class="empty-state">${this._t(emptyKey)}</div>`
             : html`
-                <div class="room-grid ${view === "entities" ? "entity-grid" : ""}">
+                <div class="room-grid">
                   ${fans ? this._renderTile(fans, fanColor, offColor) : nothing}
-                  ${view === "entities" && this._config.show_brightness_slider
-                    ? repeat(tiles, (tile) => tile.key, (tile) => this._renderTile(tile, onColor, offColor))
-                    : tiles.map((tile) => this._renderTile(tile, onColor, offColor))}
+                  ${repeat(tiles, (tile) => tile.key, (tile) => this._renderTile(tile, onColor, offColor))}
                 </div>
               `}
         </div>
@@ -676,7 +742,7 @@ export class M3LightsOverviewCard extends TemplatedCard(LitElement) implements L
   private _renderTile(tile: LightsOverviewTile, onColor: string, offColor: string) {
     const hasDoubleTap = !tile.fanGroup && (this._config?.double_tap_action?.action ?? "none") !== "none";
     const holdAction = this._resolveAction("hold");
-    const listeners = this._gestures.listeners({
+    const tap = this._gestures.listeners({
       onTap: () => this._runAction(tile, "tap"),
       onHold: tile.fanGroup || holdAction.action !== "none" ? () => this._runAction(tile, "hold") : undefined,
       onDoubleTap: hasDoubleTap ? () => this._runAction(tile, "double_tap") : undefined,
@@ -684,23 +750,43 @@ export class M3LightsOverviewCard extends TemplatedCard(LitElement) implements L
         this._pressedKey = pressed ? tile.key : undefined;
       },
     });
-    const on = tile.onCount > 0;
+    const fan = tile.fanGroup || this._fanPopup;
+    const ownSlider = !tile.fanGroup && this._config?.view === "entities" && !!this._config.show_brightness_slider;
+    const reported = this._tileLevel(tile);
+    const level = this._tileDrag.level(tile.key, reported.level);
+    const dragging = this._tileDrag.dragging(tile.key);
+    const targets = fan || ownSlider ? [] : this._dimTargets(tile);
+    const listeners = targets.length
+      ? this._tileDrag.listeners({
+          key: tile.key,
+          level,
+          live: (value) => this._dim(targets, value, false),
+          liveMs: LIGHT_THROTTLE_MS,
+          commit: (value) => this._dim(targets, value, true),
+        }, tap)
+      : tap;
+    // A drag shows its result at once: up from off lights the tile, down to
+    // nothing darkens it, before Home Assistant has said so.
+    const on = level === reported.level ? tile.onCount > 0 : level > 0;
     const color = on ? onColor : offColor;
-    const background = tintOn(this, color, this._config?.tile_tint_opacity, on ? 20 : 10);
-    const stateIcon = tile.fanGroup || this._fanPopup
-      ? (on ? "mdi:fan" : "mdi:fan-off")
-      : (on ? "mdi:lightbulb-on" : "mdi:lightbulb-outline");
     const stateLabel = on ? this._t("lights_overview_on") : this._t("lights_overview_off");
-    const ariaLabel = `${tile.name}: ${stateLabel}`;
+    const value = on && (reported.dimmable || level !== reported.level) ? `${level}%` : stateLabel;
+    const counted = this._config?.show_count !== false && (tile.fanGroup || tile.total > 1);
+    const count = this._t("lights_overview_count")
+      .replace("{on}", String(tile.onCount))
+      .replace("{total}", String(tile.total));
+    const ariaLabel = [`${tile.name}: ${stateLabel}`, value === stateLabel ? "" : value, counted ? count : ""]
+      .filter(Boolean).join(", ");
 
     const body = html`
       <div
         class="room-tile ${tile.unavailable ? "unavailable" : ""} ${!tile.fanGroup && tile.switchable.length === 0
           ? "not-switchable"
-          : ""} ${on ? "is-on" : ""} ${this._pressedKey === tile.key ? "pressed" : ""} ${this._config?.shape_by_state === true
-          ? "shaped"
-          : ""}"
-        style=${`--tile-color: ${color}; background: ${background};`}
+          : ""} ${on ? "is-on" : ""} ${this._pressedKey === tile.key ? "pressed" : ""} ${targets.length ? "draggable" : ""}
+          ${dragging ? "dragging" : ""}"
+        style=${levelTileStyle(this, {
+          color, offColor, on, level: ownSlider ? 100 : level, tint: this._config?.tile_tint_opacity,
+        })}
         role="button"
         tabindex="0"
         aria-label=${ariaLabel}
@@ -711,37 +797,34 @@ export class M3LightsOverviewCard extends TemplatedCard(LitElement) implements L
         @pointercancel=${listeners["@pointercancel"]}
         @contextmenu=${listeners["@contextmenu"]}
         @keydown=${listeners["@keydown"]}
+        @touchstart=${targets.length ? stopSwipe : nothing}
+        @touchmove=${targets.length ? stopSwipe : nothing}
+        @touchend=${targets.length ? stopSwipe : nothing}
+        @mousedown=${targets.length ? stopSwipe : nothing}
+        @mousemove=${targets.length ? stopSwipe : nothing}
+        @mouseup=${targets.length ? stopSwipe : nothing}
       >
-        <div class="tile-header">
-          <ha-icon icon=${tile.icon}></ha-icon>
-          <span class="tile-name">${tile.name}</span>
-        </div>
-        <div class="tile-state">
-          <ha-icon class="state-icon" icon=${stateIcon}></ha-icon>
-          <span class="state-text">${stateLabel}</span>
-          ${tile.secondary
-            ? html`<span class="tile-secondary" title=${tile.secondary}>${tile.secondary}</span>`
-            : this._config?.show_count !== false && (tile.fanGroup || tile.total > 1)
-              ? html`<span class="tile-secondary">
-                  ${this._t("lights_overview_count")
-                    .replace("{on}", String(tile.onCount))
-                    .replace("{total}", String(tile.total))}
-                </span>`
-              : nothing}
-        </div>
+        ${renderLevelContent({
+          icon: tile.icon,
+          name: tile.name,
+          value,
+          sub: tile.secondary ?? (counted && tile.total > LEVEL_DOTS_MAX ? count : undefined),
+          edge: "wave",
+          dots: counted ? { on: tile.onCount, total: tile.total } : undefined,
+          spin: fan,
+        })}
       </div>
     `;
-    const entity = !tile.fanGroup && this._config?.view === "entities" && this._config.show_brightness_slider
-      ? this.hass?.states[tile.entities[0]]
-      : undefined;
-    const level = entity && entityLevel(entity);
-    if (!entity || !level) return body;
-    const offFan = level.domain === "fan" && !on;
+    const entity = ownSlider ? this.hass?.states[tile.entities[0]] : undefined;
+    const slider = entity && entityLevel(entity);
+    if (!entity || !slider) return body;
+    const offFan = slider.domain === "fan" && !on;
+    const background = tintOn(this, offColor, this._config?.tile_tint_opacity, LEVEL_OFF_TINT);
 
     return html`
       <div class="tile-with-slider">
         ${body}
-        ${this._renderLevelSlider(entity.entity_id, level, tile.name, tile.unavailable,
+        ${this._renderLevelSlider(entity.entity_id, slider, tile.name, tile.unavailable,
           offFan ? background : color, offFan ? background : undefined)}
       </div>
     `;
@@ -853,14 +936,18 @@ export class M3LightsOverviewCard extends TemplatedCard(LitElement) implements L
 
   static styles = [
     glassCardStyles,
-    cardHeaderStyles,
     popupCardStyles,
-    binaryOverviewStyles,
+    levelTileStyles,
     css`
       .tile-with-slider {
         display: flex;
         flex-direction: column;
         min-width: 0;
+      }
+
+      /* So a slider reads as belonging to the light above it. */
+      .room-grid:has(.tile-with-slider) {
+        row-gap: 12px;
       }
 
       .tile-with-slider .room-tile {

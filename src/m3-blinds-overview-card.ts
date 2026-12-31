@@ -1,20 +1,21 @@
 import { LitElement, css, html, nothing, type PropertyValues } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import { repeat } from "lit/directives/repeat.js";
-import { CARD_VERSION, DEFAULT_COVER_ACCENT, DEFAULT_LIGHTS_OVERVIEW_RADIUS, LIGHTS_OVERVIEW_COLOR_OFF, LIGHTS_OVERVIEW_ENTITY_GRID_MIN_COL, resolveCornerRadius } from "./const";
+import { CARD_VERSION, DEFAULT_COVER_ACCENT, DEFAULT_LIGHTS_OVERVIEW_RADIUS, LEVEL_DOTS_MAX, LEVEL_TILE_HEIGHT, LEVEL_TILE_RADIUS_ON, LIGHTS_OVERVIEW_COLOR_OFF, resolveCornerRadius } from "./const";
 import { localize, type TranslationKey } from "./localize";
 import { shouldAnimate } from "./shared/animation";
-import { binaryOverviewStyles } from "./shared/binary-overview-styles";
 import { blindStatus, canControlBlind, roomBlindAction, sendBlindCommand, toggleRoomBlinds, type BlindCommand } from "./shared/blind-controls";
-import { cardHeaderStyles, renderCardHeader } from "./shared/card-header";
-import { buildCssVars, foregroundOn, resolveCommonColors, resolveThemeColor, tintOn } from "./shared/color-config";
+import { buildCssVars, resolveCommonColors, resolveThemeColor } from "./shared/color-config";
 import { stampVersion } from "./shared/config-migration";
 import { buildStatePredicate } from "./shared/entity-filter";
 import { glassCardClass, glassCardStyles } from "./shared/glass-card";
 import { TapHoldGesture } from "./shared/gestures";
 import { blindCandidateIds, discoverBlindRooms, type DiscoveredBlindRoom } from "./shared/ha-registry";
+import { LevelDrag } from "./shared/level-drag";
+import { levelTileStyle, levelTileStyles, renderLevelContent, renderLevelHeader } from "./shared/level-tile";
 import { popupCardStyles, renderPopupDialog, shouldCloseOnBackdropClick, syncDialogOpenState } from "./shared/popup-card";
 import { hassChangeMatters } from "./shared/should-update";
+import { stopSwipe } from "./shared/swipe";
 import { TemplatedCard } from "./shared/templated-card";
 import { HEIGHT, RADIUS, SPACING } from "./shared/tokens";
 import type { HassEntity, HomeAssistant, LovelaceCard, LovelaceCardEditor, LovelaceGridOptions, M3BlindsOverviewCardConfig } from "./types";
@@ -45,6 +46,7 @@ export class M3BlindsOverviewCard extends TemplatedCard(LitElement) implements L
   @state() private _roomCommandFailed?: string;
   @state() private _pressedKey?: string;
   private readonly _gesture = new TapHoldGesture();
+  private readonly _tileDrag = new LevelDrag(this);
   private _pressStart?: { x: number; y: number; opener: HTMLElement };
   private _discovery?: { ids: string; hass: HomeAssistant };
 
@@ -69,6 +71,7 @@ export class M3BlindsOverviewCard extends TemplatedCard(LitElement) implements L
   public disconnectedCallback(): void {
     super.disconnectedCallback();
     this._cancelPress();
+    this._tileDrag.clear();
     this._closePopup();
   }
 
@@ -146,6 +149,24 @@ export class M3BlindsOverviewCard extends TemplatedCard(LitElement) implements L
     }
   }
 
+  /** The blinds a drag across the tile moves: those that can be sent to a position. */
+  private _movable(tile: Tile): string[] {
+    return tile.covers.filter((cover) => canControlBlind(cover.entity, "set_cover_position")).map((cover) => cover.id);
+  }
+
+  private async _setPosition(tile: Tile, ids: string[], position: number): Promise<void> {
+    const hass = this.hass;
+    if (!hass || this._popup) return;
+    const config = this._config;
+    this._roomCommandFailed = undefined;
+    try {
+      await Promise.all(ids.map((id) => sendBlindCommand(hass, id, "set_cover_position", position)));
+    } catch {
+      this._tileDrag.drop(tile.key);
+      if (this._config === config) this._roomCommandFailed = tile.key;
+    }
+  }
+
   private async _command(cover: Cover, command: BlindCommand, slider?: HTMLInputElement): Promise<void> {
     if (!this.hass) return;
     const popup = this._popup;
@@ -184,10 +205,8 @@ export class M3BlindsOverviewCard extends TemplatedCard(LitElement) implements L
     const open = covers.filter((cover) => cover.open).length;
     const popupTile = tiles.find((tile) => tile.key === this._popup?.key);
     const accent = cfg.accent_color ? resolveThemeColor(cfg.accent_color) : DEFAULT_COVER_ACCENT;
-    const well = tintOn(this, accent, undefined, 12);
     const { textColorCss, secondaryTextColorCss, cardBackgroundCss } = resolveCommonColors(cfg);
     const vars = buildCssVars({
-      "m3p-icon-bg": well, "m3p-icon-color": foregroundOn(accent, well),
       "m3p-text": textColorCss, "m3p-secondary-text": secondaryTextColorCss,
     });
     const radius = resolveCornerRadius(cfg.radius ?? DEFAULT_LIGHTS_OVERVIEW_RADIUS, cfg.corners);
@@ -195,11 +214,11 @@ export class M3BlindsOverviewCard extends TemplatedCard(LitElement) implements L
       <ha-card class=${shouldAnimate(cfg.animation) ? "" : "no-animations"} style=${`${vars} border-radius: ${radius};`}>
         <div class="card-inner ${glassCardClass(cfg.glass_background)}"
           style=${`border-radius: ${radius};${cardBackgroundCss ? ` background: ${cardBackgroundCss};` : ""}`}>
-          ${cfg.show_header === false ? nothing : renderCardHeader({
-            icon: cfg.icon || BLINDS_ICON, name: cfg.name || this._t("blinds_overview_name"),
-            subtitle: covers.length ? this._count(open, covers.length) : "",
+          ${cfg.show_header === false ? nothing : renderLevelHeader({
+            host: this, icon: cfg.icon || BLINDS_ICON, name: cfg.name || this._t("blinds_overview_name"), accent,
+            count: covers.length ? open : undefined, unit: this._t("level_open"), summary: this._count(open, covers.length),
           })}
-          ${tiles.length ? html`<div class="room-grid ${entityView ? "entity-grid" : ""}">
+          ${tiles.length ? html`<div class="room-grid">
             ${repeat(tiles, (tile) => tile.key, (tile) => this._renderTile(tile, entityView, accent))}
           </div>` : this._rooms ? html`<div class="empty-state">${this._t(this._discoveryFailed ? "blinds_overview_discovery_failed" : "blinds_overview_empty")}</div>` : nothing}
         </div>
@@ -216,38 +235,57 @@ export class M3BlindsOverviewCard extends TemplatedCard(LitElement) implements L
   }
 
   private _renderTile(tile: Tile, entityView: boolean, accent: string) {
-    const open = tile.covers.filter((cover) => cover.open).length;
+    const openCount = tile.covers.filter((cover) => cover.open).length;
+    const total = tile.covers.length;
     const cover = entityView ? tile.covers[0] : undefined;
-    const available = tile.covers.some((item) => item.status !== "cover_status_unavailable");
-    const label = cover ? this._status(cover) : available ? this._count(open, tile.covers.length) : this._t("cover_status_unavailable");
-    const value = cover?.position !== undefined ? `${cover.position}%` : label;
+    const reachable = tile.covers.filter((item) => item.status !== "cover_status_unavailable");
+    const label = cover ? this._status(cover) : reachable.length ? this._count(openCount, total) : this._t("cover_status_unavailable");
+    // How far open the tile is as a whole. A blind that reports no position
+    // counts as fully open or fully closed.
+    const reported = reachable.length
+      ? Math.round(reachable.reduce((sum, item) => sum + (item.position ?? (item.open ? 100 : 0)), 0) / reachable.length)
+      : 0;
+    const level = this._tileDrag.level(tile.key, reported);
+    const open = level === reported ? openCount > 0 : level > 0;
+    const hasPosition = level !== reported || reachable.some((item) => item.position !== undefined);
+    const value = hasPosition ? `${level}%`
+      : this._t(reachable.length ? open ? "cover_status_open" : "cover_status_closed" : "cover_status_unavailable");
     const ariaLabel = `${tile.name}: ${label}`;
-    const color = open ? accent : LIGHTS_OVERVIEW_COLOR_OFF;
-    const background = tintOn(this, color, undefined, open ? 20 : 10);
-    const style = `--tile-color: ${foregroundOn(color, background)}; background: ${background};`;
     const popup = (opener?: HTMLElement) => { this._popup = { key: tile.key, openedAt: Date.now(), opener }; };
     const showControls = (event: Event) => popup(event.currentTarget as HTMLElement);
-    const contents = html`
-      <span class="tile-header"><ha-icon icon=${tile.icon || BLINDS_ICON}></ha-icon><span class="tile-name">${tile.name}</span></span>
-      <span class="state-text">${value}</span>
-      ${cover ? html`<span class="cover-caption" title=${cover.area}>${cover.position !== undefined ? `${this._t(cover.status)} · ` : ""}${cover.area}</span>` : nothing}`;
-    if (entityView) return html`
-      <button type="button" class="room-tile" style=${style}
-        aria-label=${ariaLabel} title=${ariaLabel} aria-haspopup="dialog" @click=${showControls}>${contents}</button>`;
 
     const action = roomBlindAction(this.hass?.states ?? {}, tile.covers.map((item) => item.id));
     const actionLabel = this._t(action?.service === "close_cover" ? "blinds_overview_close_room" :
       action ? "blinds_overview_open_room" : "blinds_overview_no_room_action").replace("{room}", tile.name);
     const controlsLabel = this._t("blinds_overview_room_controls").replace("{room}", tile.name);
-    const gesture = this._gesture.listeners({
-      onTap: () => this._toggleRoom(tile),
+    const activate = () => entityView ? popup(this._pressStart?.opener) : this._toggleRoom(tile);
+    const movable = this._movable(tile);
+    const tap = this._gesture.listeners({
+      onTap: activate,
       onHold: () => popup(this._pressStart?.opener),
       onPressChange: (pressed) => { this._pressedKey = pressed ? tile.key : undefined; },
     });
+    // Only on release: a motor sent a new target five times a second would
+    // stutter, or drop most of them.
+    const gesture = movable.length ? this._tileDrag.listeners({
+      key: tile.key, level, commit: (position) => this._setPosition(tile, movable, position),
+      busy: () => movable.some((id) => ["opening", "closing"].includes(this.hass?.states[id]?.state ?? "")),
+    }, tap) : tap;
+    const shield = movable.length ? stopSwipe : nothing;
+    const touchEnd = (event: Event) => {
+      // The hold opens the controls under the finger. Letting go must not
+      // count as a tap on whatever slider or button is there now.
+      if (this._popup && event.cancelable) event.preventDefault();
+      if (movable.length) stopSwipe(event);
+    };
     return html`
       <div class="room-actions">
-        <button type="button" class="room-tile room-open ${this._pressedKey === tile.key ? "pressed" : ""}" style=${style}
-          aria-label=${`${actionLabel}. ${label}`} title=${`${actionLabel} · ${this._t("blinds_overview_hold_hint")}`}
+        <button type="button" class="room-tile room-open ${open ? "is-on" : ""} ${reachable.length ? "" : "unavailable"}
+            ${this._pressedKey === tile.key ? "pressed" : ""} ${movable.length ? "draggable" : ""} ${this._tileDrag.dragging(tile.key) ? "dragging" : ""}"
+          style=${levelTileStyle(this, { color: open ? accent : LIGHTS_OVERVIEW_COLOR_OFF, on: open, level })}
+          aria-label=${entityView ? ariaLabel : `${actionLabel}. ${label}`}
+          title=${entityView ? ariaLabel : `${actionLabel} · ${this._t("blinds_overview_hold_hint")}`}
+          aria-haspopup=${entityView ? "dialog" : nothing}
           @pointerdown=${(event: PointerEvent) => {
             if (!event.isPrimary || event.button !== 0) return;
             this._pressStart = { x: event.clientX, y: event.clientY, opener: event.currentTarget as HTMLElement };
@@ -255,20 +293,36 @@ export class M3BlindsOverviewCard extends TemplatedCard(LitElement) implements L
           }}
           @pointermove=${(event: PointerEvent) => {
             if (!event.isPrimary || !this._pressStart) return;
+            gesture["@pointermove"](event);
+            if (this._tileDrag.dragging(tile.key)) return;
             const { x, y } = this._pressStart;
             if (Math.abs(event.clientX - x) > 16 || Math.abs(event.clientY - y) > 16) this._cancelPress();
           }}
           @pointerup=${(event: PointerEvent) => {
             if (!event.isPrimary || event.button !== 0 || !this._pressStart) return;
-            this._pressStart = undefined;
             gesture["@pointerup"](event);
+            this._pressStart = undefined;
           }}
-          @pointercancel=${() => this._cancelPress()}
-          @pointerleave=${(event: PointerEvent) => { if (event.pointerType === "mouse") this._cancelPress(); }}
+          @pointercancel=${(event: PointerEvent) => {
+            gesture["@pointercancel"](event);
+            this._cancelPress();
+          }}
+          @pointerleave=${(event: PointerEvent) => {
+            if (event.pointerType === "mouse" && !this._tileDrag.dragging(tile.key)) this._cancelPress();
+          }}
           @contextmenu=${gesture["@contextmenu"]}
-          @click=${(event: MouseEvent) => { if (event.detail === 0) this._toggleRoom(tile); }}>${contents}</button>
-        <button type="button" class="room-controls" aria-label=${controlsLabel} title=${controlsLabel}
-          aria-haspopup="dialog" @click=${showControls}><ha-icon icon="mdi:tune-variant"></ha-icon></button>
+          @touchstart=${shield} @touchmove=${shield} @touchend=${touchEnd}
+          @mousedown=${shield} @mousemove=${shield} @mouseup=${shield}
+          @click=${(event: MouseEvent) => {
+            if (event.detail !== 0) return;
+            if (entityView) showControls(event);
+            else this._toggleRoom(tile);
+          }}>${renderLevelContent({
+            icon: tile.icon || BLINDS_ICON, name: tile.name, value, edge: "slats",
+            sub: cover ? cover.area : total > LEVEL_DOTS_MAX ? `${openCount}/${total}` : undefined, dots: { on: openCount, total },
+          })}</button>
+        ${entityView ? nothing : html`<button type="button" class="room-controls" aria-label=${controlsLabel} title=${controlsLabel}
+          aria-haspopup="dialog" @click=${showControls}><ha-icon icon="mdi:tune-variant"></ha-icon></button>`}
         ${this._roomCommandFailed === tile.key ? html`<div class="blind-status room-error" role="alert">${this._t("blinds_overview_command_failed")}</div>` : nothing}
       </div>`;
   }
@@ -298,46 +352,29 @@ export class M3BlindsOverviewCard extends TemplatedCard(LitElement) implements L
     </div>`;
   }
 
-  static styles = [glassCardStyles, cardHeaderStyles, popupCardStyles, binaryOverviewStyles, css`
-    .room-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, ${LIGHTS_OVERVIEW_ENTITY_GRID_MIN_COL}px), 1fr)); }
-    .room-tile {
-      border: none;
-      font: inherit;
-      text-align: start;
-      min-width: 0;
-      gap: 4px;
-    }
-    .room-tile .tile-name { font-size: 12px; }
-    .room-tile .state-text { overflow-wrap: anywhere; }
-    .room-actions { position: relative; min-width: 0; display: flex; flex-direction: column; }
-    .room-open { padding-inline-end: ${HEIGHT.toggle}px; width: 100%; flex: 1; }
+  static styles = [glassCardStyles, popupCardStyles, levelTileStyles, css`
+    .room-actions { position: relative; min-width: 0; }
+    /* Holding the tile opens the same controls. This is the way in for a
+       keyboard or a screen reader, so it only takes up room when focused. */
     .room-controls {
       position: absolute;
-      inset-block-start: 4px;
+      inset-block-start: 0;
       inset-inline-end: 0;
       display: grid;
       place-items: center;
       width: ${HEIGHT.toggle}px;
-      height: ${HEIGHT.toggle}px;
+      height: ${LEVEL_TILE_HEIGHT}px;
       padding: 0;
       border: 0;
-      border-radius: 50%;
-      background: transparent;
+      border-radius: ${LEVEL_TILE_RADIUS_ON}px;
+      background: var(--card-background-color);
       color: var(--m3p-text);
       cursor: pointer;
     }
+    .room-controls:not(:focus-visible) { width: 1px; height: 1px; opacity: 0; overflow: hidden; }
     .room-controls ha-icon { --mdc-icon-size: 18px; }
-    .room-controls:hover { background: color-mix(in srgb, var(--m3p-text) 8%, transparent); }
     .room-controls:focus-visible { outline: 2px solid var(--primary-color); outline-offset: -3px; }
     .room-error { margin: 4px 8px 0; }
-    .cover-caption {
-      color: var(--m3p-secondary-text);
-      max-width: 100%;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-      font-size: 11px;
-    }
     .blind-list { display: grid; gap: ${SPACING.rowGap}px; padding: 8px; color: var(--primary-text-color); }
     .blind-row {
       background: color-mix(in srgb, var(--primary-text-color) 6%, var(--card-background-color));
