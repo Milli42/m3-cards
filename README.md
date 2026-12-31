@@ -7952,9 +7952,9 @@ tap does. The swipe style ignores `confirm`: its slide is the confirmation.
 ## M3 Openings Card
 
 Track windows, doors, gates, garages and locks in one card. Whatever is open
-leads, with how long it has been. Locks, garage doors and gates always stay in
-one place, each with a switch to open or close it. Closed windows fold into
-one line.
+is on show, with how long it has been. Everything closed folds into one line,
+which opens to the locks, garage doors and gates, each with a switch, and then
+the windows.
 
 <img src="docs/images/openings-card.png" alt="Openings Card" width="440">
 
@@ -8003,9 +8003,9 @@ A list turns discovery off; `auto_discover: true` turns it back on.
 - **Open windows and doors:** each open sensor gets a tile at the top with how
   long it has been open, longest first, and its room. Recorder history is used
   when available.
-- **Locks, garage doors and gates:** always on show and always in the same
-  order, alphabetical or as listed under `entities`. Slide position and colour
-  tell the state: left and green is closed or locked, right and amber is open
+- **Locks, garage doors and gates:** on show while open or unlocked, otherwise
+  together at the top of the unfolded list, alphabetical or as listed under
+  `entities`. Each has a switch. Its position and colour tell the state: left and green is closed or locked, right and amber is open
   or unlocked. Tap the switch to change it. The command is sent immediately,
   without a confirmation; `show_open_controls: false` limits the switches to
   closing and locking. A door that reports its position moves the switch along.
@@ -8018,8 +8018,8 @@ A list turns discovery off; `auto_discover: true` turns it back on.
   tiles highlight the duration on time alone.
 - **Unreachable or jammed:** shown as such and never counted as closed. Beyond
   `max_chips`, unreachable sensors join the fold.
-- **Closed windows:** one line says how many there are. Tap it for the list,
-  sorted by room.
+- **Closed:** one line says how many items are closed. Tap it for the locks and
+  covers with their switches, followed by windows and doors sorted by room.
 - **All closed or secure:** the header reads **All closed**, or **All secure**
   when the list includes a cover or lock.
 - Tap a tile beside its switch to open details or run the configured `tap_action`.

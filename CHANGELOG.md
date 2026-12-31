@@ -12,10 +12,10 @@ Versionierung folgt [SemVer](https://semver.org/lang/de/).
   compact look made for phones. The header is one line with a rolling count,
   and tiles fill up to what they stand for: a wave at the room's brightness,
   slats at how far the blinds are open, and one segment per switch.
-- **Openings** keeps locks, garage doors and gates together in a fixed place,
-  each with a switch that opens or closes it. Open windows and doors lead the
-  card, and closed ones fold into one line, listed by room. A lock and a door
-  sensor of the same name share one tile. `max_chips` now limits how many
+- **Openings** shows only what is open or unlocked. Everything closed folds
+  into one line, which opens to the locks, garage doors and gates together and
+  then the windows by room. Locks and covers have a switch that opens or closes
+  them. A lock and a door sensor of the same name share one tile. `max_chips` now limits how many
   unreachable sensors show before the rest join that line.
 - `shape_by_state` and `accent_opacity` no longer do anything on Lights and
   Switches Overview: off tiles are always rounder, and the header icon has no

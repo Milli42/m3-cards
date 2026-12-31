@@ -15,7 +15,7 @@ function toggleFold(card: object): void {
 describe("Openings card", () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  it("keeps every lock and cover on show and folds only closed sensors", async () => {
+  it("shows only what is open and unfolds closed locks and covers with the rest", async () => {
     vi.stubGlobal("window", new EventTarget());
     const { M3OpeningsCard } = await import("./m3-openings-card");
     class TestCard extends M3OpeningsCard {
@@ -44,12 +44,12 @@ describe("Openings card", () => {
     expect(values).toContain("lock.front");
     expect(values).toContain("Close");
     expect(values).toContain("Lock");
-    // The closed lock can be operated without unfolding anything. The sensor
-    // that does not answer is on show and not counted as closed.
-    expect(values).toContain("Unlock: lock.back");
+    // Open tiles only: the closed lock waits in the fold, the sensor that
+    // does not answer is on show and not counted as closed.
+    expect(values).not.toContain("lock.back");
     expect(values).toContain("binary_sensor.side_door");
     expect(values).not.toContain("binary_sensor.window");
-    expect(values).toContain("1 more closed");
+    expect(values).toContain("2 more closed");
 
     card.hass = {
       language: "en",
@@ -62,13 +62,23 @@ describe("Openings card", () => {
     } as unknown as HomeAssistant;
     const secure = templateValues(card.render());
     expect(secure).toContain("All secure");
-    expect(secure).toContain("Open");
-    expect(secure).toContain("Unlock");
-    expect(secure).not.toContain("binary_sensor.window");
+    expect(secure).toContain("5 closed");
+    expect(secure).not.toContain("Unlock");
     toggleFold(card);
-    expect(templateValues(card.render())).toContain("binary_sensor.window");
+    const expanded = templateValues(card.render());
+    expect(expanded).toContain("Unlock");
+    // The things to operate come first, together.
+    expect(expanded.indexOf("lock.back")).toBeLessThan(expanded.indexOf("binary_sensor.window"));
+
+    // A lock on its way stays in view, whether or not the bolt makes it.
+    toggleFold(card);
+    card.hass = {
+      language: "en",
+      states: { ...states, "lock.back": { ...states["lock.back"], state: "locking" } },
+    } as unknown as HomeAssistant;
+    expect(templateValues(card.render())).toContain("lock.back");
   });
-  it.each(["on", "unavailable"])("shows closed cover controls when a sensor is %s", async (state) => {
+  it.each(["on", "unavailable"])("unfolds closed cover controls when a sensor is %s", async (state) => {
     vi.stubGlobal("window", new EventTarget());
     const { M3OpeningsCard } = await import("./m3-openings-card");
     class TestCard extends M3OpeningsCard {
@@ -87,13 +97,17 @@ describe("Openings card", () => {
     card.setConfig(config);
     card.hass = { states, language: "en" } as unknown as HomeAssistant;
 
-    const values = templateValues(card.render());
-    expect(values).toContain("Open: Gate");
-    expect(values).toContain("cover.offline");
-    expect(values).not.toContain("Open: cover.offline");
-    expect(values).not.toContain("1 more closed");
+    const collapsed = templateValues(card.render());
+    expect(collapsed).toContain("cover.offline");
+    expect(collapsed).toContain("1 more closed");
+    expect(collapsed).not.toContain("Open: Gate");
+    toggleFold(card);
+    const expanded = templateValues(card.render());
+    expect(expanded).toContain("Open: Gate");
+    expect(expanded).not.toContain("Open: cover.offline");
 
     card.setConfig({ ...config, show_open_controls: false });
+    toggleFold(card);
     expect(templateValues(card.render())).toContain("Gate");
     expect(templateValues(card.render())).not.toContain("Open: Gate");
   });

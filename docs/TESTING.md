@@ -1348,8 +1348,8 @@ Mit einem harmlosen `input_boolean` testen.
 | Test | Schritte | Erwartung |
 |---|---|---|
 | Discovery | Ohne `entities` | Findet Tür-, Fenster-, Öffnungs- und Garagentor-Sensoren; `include_area`/`include_label`/`exclude_entities` grenzen ein |
-| Etwas offen | Zwei Fenstersensoren auf `on` | „2 offen" am Header, oben je eine Kachel mit Dauer und Raum, am längsten offen zuerst; geschlossene Fenster in einer Zeile „N weitere geschlossen", ausgeklappt nach Raum sortiert |
-| Schlösser und Tore | Mehrere Locks und Cover, einzelne schalten | Immer alle sichtbar, Reihenfolge bleibt gleich; Schalter links/grün = zu, rechts/amber = offen; während der Fahrt dreht ein Bogen um den Knopf, kein Zurückspringen |
+| Etwas offen | Zwei Fenstersensoren auf `on` | „2 offen" am Header, oben je eine Kachel mit Dauer und Raum, am längsten offen zuerst; alles Geschlossene in einer Zeile „N weitere geschlossen", ausgeklappt zuerst Schlösser und Tore, dann Fenster nach Raum |
+| Schlösser und Tore | Mehrere Locks und Cover, einzelne schalten | Offene stehen oben, geschlossene gemeinsam in der ausgeklappten Liste; beim Öffnen gleitet die Kachel nach oben, beim Verriegeln bleibt sie bis zum Ende sichtbar; Schalter links/grün = zu, rechts/amber = offen; während der Fahrt dreht ein Bogen um den Knopf, kein Zurückspringen |
 | Schloss und Türsensor | Türsensor und Schloss mit gleichem Namen, Sensor auf `on`, Schloss verriegelt | Eine gemeinsame Kachel, „Offen" mit Dauer, zählt einmal; Schalter bleibt auf verriegelt |
 | Nur schließen | `show_open_controls: false` | Geschlossene Schalter reagieren nicht, offene lassen sich schließen |
 | Kältewarnung | `outdoor_temperature` unter `cold_below`, ein Sensor länger als `warn_after_minutes` offen | Dauer in Warnfarbe, dahinter Thermometer und Außentemperatur. Warm draußen: keine Warnung |

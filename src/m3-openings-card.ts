@@ -91,9 +91,9 @@ type Summary = "open" | "clear" | "incomplete" | "empty";
 /**
  * Windows and doors. Two jobs, kept apart. What stands open leads, a tile each
  * with how long it has been, longest first, and a warning when it has been too
- * long on a cold day. Below that the locks, garage and gates: always all of
- * them, always in the same place, each with a switch that opens or closes it.
- * Closed windows need neither, and fold into one line. A sensor that does not
+ * long on a cold day. A lock, garage door or gate among them has a switch to
+ * close it. Everything closed folds into one line; unfolded, it starts with
+ * the locks and covers together, each with its switch, and then the windows. A sensor that does not
  * answer is shown as such and never counted as closed.
  */
 console.info(
@@ -431,10 +431,13 @@ export class M3OpeningsCard extends TemplatedCard(LitElement) implements Lovelac
     const jammed = rows.filter((r) => r.status === "jammed");
     const missing = rows.filter((r) => r.status === "missing").sort(byName);
 
-    // Locks and covers keep their place whatever state they are in.
     const isControl = (r: OpeningRow) => openingKind(r.entry.entity) !== "sensor";
     const listed = cfg.auto_discover ? undefined : rows;
     const controls = listed?.filter(isControl) ?? rows.filter(isControl).sort(byName);
+    // A lock on its way stays on show until the bolt is out, or jams.
+    const isShown = (r: OpeningRow) => r.status !== "closed" || r.entity?.state === "locking";
+    const shownControls = controls.filter(isShown);
+    const foldedControls = controls.filter((r) => !isShown(r));
     const openSensors = open.filter((r) => !isControl(r));
     const missingSensors = missing.filter((r) => !isControl(r));
     const shownMissing = missingSensors.slice(0, Math.max(0, cfg.max_chips ?? DEFAULT_OPENINGS_MAX_CHIPS));
@@ -500,10 +503,10 @@ export class M3OpeningsCard extends TemplatedCard(LitElement) implements Lovelac
                       ${shownMissing.map((row) => this._renderSensor(row))}
                     </div>`
                   : nothing}
-                ${controls.length
-                  ? html`<div class="tiles" role="list">${controls.map((row) => this._renderControl(row))}</div>`
+                ${shownControls.length
+                  ? html`<div class="tiles" role="list">${shownControls.map((row) => this._renderControl(row))}</div>`
                   : nothing}
-                ${folded.length ? this._renderFold(folded, closed, summary, controls.length > 0) : nothing}
+                ${foldedControls.length || folded.length ? this._renderFold(foldedControls, folded, closed, summary) : nothing}
               `}
         </div>
       </ha-card>
@@ -674,12 +677,12 @@ export class M3OpeningsCard extends TemplatedCard(LitElement) implements Lovelac
     });
   }
 
-  /** The closed windows, which need no attention, as one line that opens to a list. */
-  private _renderFold(folded: OpeningRow[], closed: OpeningRow[], summary: Summary, controls: boolean) {
-    const closedCount = folded.filter((r) => r.status === "closed").length;
-    const hiddenMissing = folded.length - closedCount;
+  /** Everything closed as one line. It opens to the locks and covers, then the windows. */
+  private _renderFold(controls: OpeningRow[], sensors: OpeningRow[], closed: OpeningRow[], summary: Summary) {
+    const hiddenMissing = sensors.filter((r) => r.status === "missing").length;
+    const closedCount = controls.length + sensors.length - hiddenMissing;
     const text = [
-      closedCount ? this._t(controls ? "openings_more_closed_n" : "openings_all_closed_sub").replace("{n}", String(closedCount)) : "",
+      closedCount ? this._t(summary === "clear" ? "openings_all_closed_sub" : "openings_more_closed_n").replace("{n}", String(closedCount)) : "",
       hiddenMissing ? this._t("openings_missing_n").replace("{n}", String(hiddenMissing)) : "",
     ].filter(Boolean).join(" · ");
     const last = summary === "clear" && latestClosed(closed)?.since ? this._subtitle(summary, [], closed, []) : "";
@@ -698,7 +701,12 @@ export class M3OpeningsCard extends TemplatedCard(LitElement) implements Lovelac
       </button>
     </div>
     ${this._closedOpen
-      ? html`<div class="tiles quiet" role="list">${folded.map((row) => this._renderSensor(row))}</div>`
+      ? html`${controls.length
+            ? html`<div class="tiles" role="list">${controls.map((row) => this._renderControl(row))}</div>`
+            : nothing}
+          ${sensors.length
+            ? html`<div class="tiles quiet" role="list">${sensors.map((row) => this._renderSensor(row))}</div>`
+            : nothing}`
       : nothing}`;
   }
 
@@ -1018,7 +1026,7 @@ export class M3OpeningsCard extends TemplatedCard(LitElement) implements Lovelac
         border-radius: 18px;
       }
 
-      /* ---- closed windows ---- */
+      /* ---- everything closed ---- */
       .fold-wrap {
         container: op-fold / inline-size;
       }
