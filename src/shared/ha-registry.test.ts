@@ -156,6 +156,48 @@ describe("discoverLightRooms", () => {
     expect(await discoverLightRooms(hass, {})).toEqual([]);
   });
 
+  it("assigns turn-on-only lights to their own room and leaves the toggle set alone", async () => {
+    const hass = hassFromFixture({
+      states: { "light.a": { state: "off" }, "light.b": { state: "off" }, "light.c": { state: "off" } },
+      entities: [
+        { entity_id: "light.a", area_id: "kitchen" },
+        { entity_id: "light.b", area_id: "kitchen" },
+        { entity_id: "light.c", area_id: "office" },
+      ],
+      areas: [{ area_id: "kitchen", name: "Kitchen" }, { area_id: "office", name: "Office" }],
+    });
+
+    expect(await discoverLightRooms(hass, { toggleOnEntities: ["light.a"] })).toMatchObject([
+      { areaId: "kitchen", toggleEntities: ["light.a", "light.b"], toggleOnEntities: ["light.a"] },
+      { areaId: "office", toggleEntities: ["light.c"], toggleOnEntities: [] },
+    ]);
+    const [kitchen] = await discoverLightRooms(hass, {
+      toggleOnEntities: ["light.a"],
+      toggleFilter: { exclude_entities: ["light.a"] },
+    });
+    expect(kitchen.toggleOnEntities).toEqual([]);
+  });
+
+  it("can turn on one member of a group the room otherwise switches as a whole", async () => {
+    const hass = hassFromFixture({
+      states: {
+        "light.group": { state: "off", attributes: { entity_id: ["light.a", "light.b"] } },
+        "light.a": { state: "off" },
+        "light.b": { state: "off" },
+      },
+      entities: ["light.group", "light.a", "light.b"].map((entity_id) => ({ entity_id, area_id: "kitchen" })),
+      areas: [{ area_id: "kitchen", name: "Kitchen" }],
+    });
+
+    const [room] = await discoverLightRooms(hass, {
+      groupHandling: "prefer_groups",
+      toggleOnEntities: ["light.a"],
+    });
+    expect(room).toMatchObject({
+      entities: ["light.group"], toggleEntities: ["light.group"], toggleOnEntities: ["light.a"],
+    });
+  });
+
   it("applies a separate toggle filter independent of the display filter", async () => {
     const hass = hassFromFixture({
       states: { "light.a": { state: "on" }, "light.b": { state: "on" } },
@@ -331,7 +373,7 @@ describe("discoverLightRooms on the hass registry snapshots", () => {
     };
     expect(await discoverLightRooms(hass, options)).toEqual([]);
     expect(await discoverLightRooms(hass, { ...options, filter: { include_entities: [receiver] } })).toEqual([
-      { areaId: receiver, name: "Receiver", icon: undefined, entities: [receiver], toggleEntities: [receiver] },
+      { areaId: receiver, name: "Receiver", icon: undefined, entities: [receiver], toggleEntities: [receiver], toggleOnEntities: [] },
     ]);
   });
 

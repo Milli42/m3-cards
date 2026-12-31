@@ -69,6 +69,8 @@ interface LightsOverviewTile {
   icon: string;
   entities: string[];
   switchable: string[];
+  /** What a tap turns on, when that is narrower than `switchable`. */
+  turnOn?: string[];
   onCount: number;
   total: number;
   unavailable: boolean;
@@ -196,6 +198,7 @@ export class M3LightsOverviewCard extends TemplatedCard(LitElement) implements L
       toggleFilter,
       groupHandling: cfg.group_handling ?? "all",
       toggleGroupHandling: cfg.toggle_group_handling ?? cfg.group_handling ?? "all",
+      toggleOnEntities: cfg.toggle_on_entities ?? [],
     });
     if (key === this._lastDiscoverKey) return;
     this._lastDiscoverKey = key;
@@ -206,6 +209,7 @@ export class M3LightsOverviewCard extends TemplatedCard(LitElement) implements L
       toggleFilter,
       groupHandling: cfg.group_handling,
       toggleGroupHandling: cfg.toggle_group_handling,
+      toggleOnEntities: cfg.toggle_on_entities,
     })
       .then((rooms) => {
         this._discovered = rooms;
@@ -234,13 +238,19 @@ export class M3LightsOverviewCard extends TemplatedCard(LitElement) implements L
     const rooms = cfg.rooms?.length
       ? cfg.rooms.map((r, i) => {
           const exclude = new Set([...(r.exclude_toggle_entities ?? []), ...excludeToggleGlobal]);
-          const toggleSource = r.toggle_entities ?? r.entities ?? [];
+          const mayToggle = (id: string) => isRoomEntity(id) && !exclude.has(id);
+          const toggleSource = (r.toggle_entities ?? r.entities ?? []).filter(mayToggle);
+          const toggleOn = r.toggle_on_entities?.length
+            ? r.toggle_on_entities.filter(mayToggle)
+            : toggleSource.filter((id) => cfg.toggle_on_entities?.includes(id));
           return {
             key: `manual:${i}`,
             name: r.name,
             icon: r.icon,
             entities: (r.entities ?? []).filter(isRoomEntity).filter(showState),
-            toggleEntities: toggleSource.filter(isRoomEntity).filter((id) => !exclude.has(id)).filter(toggleState),
+            // Whatever a tap turns on, the next tap has to be able to turn off.
+            toggleEntities: [...new Set([...toggleSource, ...toggleOn])].filter(toggleState),
+            toggleOnEntities: toggleOn,
             areaId: undefined as string | undefined,
           };
         })
@@ -250,6 +260,7 @@ export class M3LightsOverviewCard extends TemplatedCard(LitElement) implements L
           icon: r.icon,
           entities: r.entities.filter(showState),
           toggleEntities: r.toggleEntities.filter(toggleState),
+          toggleOnEntities: r.toggleOnEntities,
           areaId: r.areaId as string | undefined,
         }));
 
@@ -290,12 +301,16 @@ export class M3LightsOverviewCard extends TemplatedCard(LitElement) implements L
       .map((room): LightsOverviewTile => {
         const entities = room.entities.filter((id) => !!hass.states[id]);
         const onCount = entities.filter((id) => hass.states[id]?.state === "on").length;
+        const turnOn = room.toggleOnEntities.filter((id) => !!hass.states[id]);
         return {
           key: room.key,
           name: room.name,
           icon: room.icon || guessRoomIcon(room.name),
           entities,
           switchable: room.toggleEntities.filter((id) => !!hass.states[id]),
+          // The state filter comes after the "any listed?" check: a listed
+          // light it drops must not make the room fall back to turning on all.
+          turnOn: turnOn.length ? turnOn.filter(toggleState) : undefined,
           onCount,
           total: entities.length,
           unavailable: entities.length === 0,
@@ -361,7 +376,7 @@ export class M3LightsOverviewCard extends TemplatedCard(LitElement) implements L
     }
 
     const { dimmable, remaining, brightness } = splitLightTurnOnTargets(
-      tile.switchable,
+      tile.turnOn ?? tile.switchable,
       hass.states,
       this._config?.toggle_on_brightness,
     );
@@ -478,6 +493,7 @@ export class M3LightsOverviewCard extends TemplatedCard(LitElement) implements L
         include_state: undefined,
         exclude_state: undefined,
         exclude_toggle_entities: undefined,
+        toggle_on_entities: undefined,
         toggle_filter: undefined,
         tap_action: { action: "toggle" },
         hold_action: { action: "more-info" },
@@ -508,6 +524,7 @@ export class M3LightsOverviewCard extends TemplatedCard(LitElement) implements L
       ...merged,
       ...scoped,
       exclude_toggle_entities: undefined,
+      toggle_on_entities: undefined,
       toggle_filter: undefined,
       toggle_inherit_filters: undefined,
       view,
@@ -571,9 +588,9 @@ export class M3LightsOverviewCard extends TemplatedCard(LitElement) implements L
     const cfg = this._config;
     if (!cfg) return [];
     if (cfg.rooms?.length) {
-      return cfg.rooms.flatMap((r) => [...(r.entities ?? []), ...(r.toggle_entities ?? r.entities ?? [])]);
+      return cfg.rooms.flatMap((r) => [...(r.entities ?? []), ...(r.toggle_entities ?? r.entities ?? []), ...(r.toggle_on_entities ?? [])]);
     }
-    return this._discovered.flatMap((r) => [...r.entities, ...r.toggleEntities]);
+    return this._discovered.flatMap((r) => [...r.entities, ...r.toggleEntities, ...r.toggleOnEntities]);
   }
 
   protected shouldUpdate(changed: PropertyValues): boolean {

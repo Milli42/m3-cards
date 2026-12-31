@@ -137,6 +137,7 @@ export class M3LightsOverviewCardEditor extends LitElement implements LovelaceCa
       { name: "icon", selector: { icon: {} } },
       { name: "entities", selector: { entity: { domain: "light", multiple: true } } },
       { name: "toggle_entities", selector: { entity: { domain: "light", multiple: true } } },
+      { name: "toggle_on_entities", selector: { entity: { domain: "light", multiple: true } } },
     ];
   }
 
@@ -181,8 +182,10 @@ export class M3LightsOverviewCardEditor extends LitElement implements LovelaceCa
   }
 
   private _toggleSchema(): SchemaEntry[] {
+    const domains = this._config?.include_domains?.length ? this._config.include_domains : ["light"];
     return [
       { name: "toggle_on_brightness", selector: { number: { min: 0, max: 100, step: 1, mode: "box", unit_of_measurement: "%" } } },
+      { name: "toggle_on_entities", selector: { entity: { domain: domains, multiple: true } } },
       { name: "exclude_toggle_entities", selector: { entity: { domain: "light", multiple: true } } },
       { name: "toggle_inherit_filters", selector: { boolean: {} } },
       { name: "toggle_group_handling", selector: this._groupHandlingSelector() },
@@ -269,6 +272,7 @@ export class M3LightsOverviewCardEditor extends LitElement implements LovelaceCa
       show_brightness_slider: "editor_lights_show_brightness_slider",
       hide_empty_rooms: "editor_lights_hide_empty_rooms",
       toggle_on_brightness: "editor_lights_toggle_on_brightness",
+      toggle_on_entities: "editor_lights_toggle_on_entities",
       exclude_toggle_entities: "editor_lights_exclude_toggle",
       toggle_inherit_filters: "editor_lights_toggle_inherit",
       toggle_group_handling: "editor_lights_toggle_group_handling",
@@ -376,6 +380,7 @@ export class M3LightsOverviewCardEditor extends LitElement implements LovelaceCa
       entities: value.entities?.length ? value.entities : undefined,
       toggle_entities: value.toggle_entities?.length ? value.toggle_entities : undefined,
       exclude_toggle_entities: rooms[index]?.exclude_toggle_entities,
+      toggle_on_entities: value.toggle_on_entities?.length ? value.toggle_on_entities : undefined,
     };
     this._config = { ...this._config, rooms };
     fireEvent(this, "config-changed", { config: this._config });
@@ -473,6 +478,7 @@ export class M3LightsOverviewCardEditor extends LitElement implements LovelaceCa
 
     const toggleData = {
       toggle_on_brightness: cfg.toggle_on_brightness === false ? 0 : cfg.toggle_on_brightness ?? 100,
+      toggle_on_entities: cfg.toggle_on_entities ?? [],
       exclude_toggle_entities: cfg.exclude_toggle_entities ?? [],
       toggle_inherit_filters: cfg.toggle_inherit_filters ?? true,
       toggle_group_handling: cfg.toggle_group_handling ?? cfg.group_handling ?? "all",
@@ -535,6 +541,7 @@ export class M3LightsOverviewCardEditor extends LitElement implements LovelaceCa
                         icon: r.icon ?? "",
                         entities: r.entities ?? [],
                         toggle_entities: r.toggle_entities ?? [],
+                        toggle_on_entities: r.toggle_on_entities ?? [],
                       }}
                       .schema=${this._roomSchema()}
                       .computeLabel=${this._computeLabel}

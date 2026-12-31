@@ -8,6 +8,9 @@ Versionierung folgt [SemVer](https://semver.org/lang/de/).
 
 ### Added
 
+- **Lights Overview** can turn on only selected lights when you tap a room, and
+  still turn the whole room off. Pick them under Switching in the editor, or
+  set `toggle_on_entities`. Rooms with none selected work as before.
 - **Top Consumers** adds an opt-in Live period with a segmented power gauge,
   a current device ranking, and an optional whole-home power reading.
 

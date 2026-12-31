@@ -937,6 +937,8 @@ export interface DiscoverLightRoomsOptions {
    * tap actually switches should differ. */
   toggleFilter?: EntityFilterConfig;
   toggleGroupHandling?: LightGroupHandling;
+  /** Lights that alone respond when a tap turns their room on. */
+  toggleOnEntities?: string[];
 }
 
 const fanIdsByStates = new WeakMap<HomeAssistant["states"], string[]>();
@@ -974,6 +976,8 @@ export interface DiscoveredLightRoom {
   entities: string[];
   /** Subset a tap actually switches, after the (separate) toggle filter. */
   toggleEntities: string[];
+  /** The room's share of `toggleOnEntities`; empty when none belong to it. */
+  toggleOnEntities: string[];
 }
 
 // Groups light.* entities into rooms by Home Assistant area — unlike
@@ -1039,8 +1043,9 @@ export async function discoverLightRooms(
 
   const { entryByEntityId, deviceById, areaById } = await getRegistries(hass);
 
-  const buckets = new Map<string, { areaId?: string; shown: string[]; switchable: string[] }>();
+  const buckets = new Map<string, { areaId?: string; shown: string[]; switchable: string[]; turnOn: string[] }>();
   const named = new Set(opts.filter?.include_entities ?? []);
+  const toggleOn = new Set(opts.toggleOnEntities ?? []);
 
   for (const id of lightIds) {
     const entry = entryByEntityId.get(id);
@@ -1055,16 +1060,21 @@ export async function discoverLightRooms(
     const labels = [...(entry?.labels ?? []), ...(device?.labels ?? [])];
     const ctx = { entityId: id, areaId, labels };
     const shown = !hidden && passesGrouping(id, groupHandling) && showEntity(ctx);
-    const switchable = passesGrouping(id, toggleGroupHandling) && toggleEntity(ctx);
-    if (!shown && !switchable) continue;
+    const toggles = toggleEntity(ctx);
+    const switchable = passesGrouping(id, toggleGroupHandling) && toggles;
+    // Group handling is skipped on purpose: naming one member of a group is
+    // how a room turns on a single lamp and still turns off as a group.
+    const turnOn = toggles && toggleOn.has(id);
+    if (!shown && !switchable && !turnOn) continue;
 
     let bucket = buckets.get(key);
     if (!bucket) {
-      bucket = { areaId, shown: [], switchable: [] };
+      bucket = { areaId, shown: [], switchable: [], turnOn: [] };
       buckets.set(key, bucket);
     }
     if (shown) bucket.shown.push(id);
     if (switchable) bucket.switchable.push(id);
+    if (turnOn) bucket.turnOn.push(id);
   }
 
   const rooms: DiscoveredLightRoom[] = [];
@@ -1078,6 +1088,7 @@ export async function discoverLightRooms(
       icon: area?.icon ?? undefined,
       entities: bucket.shown.sort(),
       toggleEntities: bucket.switchable.sort(),
+      toggleOnEntities: bucket.turnOn.sort(),
     });
   }
   return rooms;

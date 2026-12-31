@@ -3453,6 +3453,8 @@ export interface LightsOverviewManualRoomConfig {
    * should actually be switched by a tap. */
   toggle_entities?: string[];
   exclude_toggle_entities?: string[];
+  /** This room's own `toggle_on_entities`, replacing the card-wide list. */
+  toggle_on_entities?: string[];
 }
 
 // A popup only needs to narrow (never widen) the card it's scoped from, so
@@ -3509,6 +3511,9 @@ export interface M3LightsOverviewCardConfig extends EntityFilterConfig, DetailMo
    * exclude_toggle_entities is a shorthand folded into this at read time. */
   toggle_filter?: EntityFilterConfig;
   exclude_toggle_entities?: string[];
+  /** The only lights a tap turns on in the rooms they belong to; turning off
+   * still reaches the whole toggle set. A room with none listed turns on all. */
+  toggle_on_entities?: string[];
   toggle_inherit_filters?: boolean;
   /** Brightness percentage when a tap turns on a dimmable light. Defaults to 100; 0 or false keeps the last brightness. */
   toggle_on_brightness?: number | false;

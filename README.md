@@ -5581,9 +5581,24 @@ toggle. `toggle_inherit_filters: false` makes `toggle_filter` stand alone
 instead of narrowing the display filter. A manual room's `toggle_entities`
 defaults to its `entities`.
 
+To turn on only some of a room's lights but still turn all of them off, list
+the ones that should come on in `toggle_on_entities`:
+
+```yaml
+type: custom:m3-lights-overview-card
+toggle_on_entities:
+  - light.living_room_lamp
+```
+
+With every light in the living room off, a tap turns on just the lamp. With any
+of them on, a tap turns the whole room off. Rooms with no light in the list
+keep turning on everything. A manual room can set its own `toggle_on_entities`,
+which replaces the card-wide list for that room. A light that is also in
+`exclude_toggle_entities` stays excluded in both directions.
+
 Every visible light in the default grid popup's entity view can be toggled
 individually, even if a global or manual room exclusion, `toggle_filter`, or
-`toggle_entities` keeps it out of the main room toggle.
+`toggle_entities` keeps it out of the main room toggle. `toggle_on_entities` doesn't apply there either.
 
 ### Tap, hold and the popup
 
@@ -5616,7 +5631,7 @@ sliders on a standalone card in `entities` view, set
 | `include_labels` / `exclude_labels` | list\<string\> | – | Label filter for auto-discovery |
 | `include_state` / `exclude_state` | list\<string\> | – | State filter (`on`/`off`/`unavailable`/`unknown`, or a custom value) |
 | `group_handling` | `all` \| `prefer_groups` \| `prefer_members` | `all` | How a `light.group` and its members are counted |
-| `rooms` | list (`name`, `icon`, `entities`, `toggle_entities`) | – | Manual room list instead of auto-discovery |
+| `rooms` | list (`name`, `icon`, `entities`, `toggle_entities`, `toggle_on_entities`) | – | Manual room list instead of auto-discovery |
 | `name` / `icon` | string | "Lights" / `mdi:lightbulb-group` | Header |
 | `view` | `rooms` \| `entities` | `rooms` | Tile per room, or a flat per-light list |
 | `sort` | `name` \| `area` \| `on_first` | `name` | Tile order |
@@ -5630,6 +5645,7 @@ sliders on a standalone card in `entities` view, set
 | `hide_empty_rooms` | boolean | `false` | Drop rooms with no matching lights |
 | `toggle_filter` | object (same fields as the display filter) | – | Narrower filter for what a tap actually switches |
 | `exclude_toggle_entities` | list\<string\> | – | Show these entities and exclude them from the main card's toggle |
+| `toggle_on_entities` | list\<string\> | – | The only lights a room tap turns on. Turning off still switches the whole room; rooms with none listed turn on all |
 | `toggle_on_brightness` | number or `false` | `100` | Brightness percentage for dimmable lights turned on by a room or entity tile. Use `0` or `false` to keep the last brightness |
 | `toggle_inherit_filters` | boolean | `true` | Whether `toggle_filter` narrows the display filter or stands alone |
 | `toggle_group_handling` | `all` \| `prefer_groups` \| `prefer_members` | `group_handling` | `group_handling`, applied to the toggle set instead |
