@@ -8,6 +8,7 @@ import {
   openingIcon,
   openingStatus,
   openingWarning,
+  pairDoorSensors,
   preferOpeningCovers,
   resolveEntries,
   sortOpen,
@@ -164,5 +165,30 @@ describe("numericState", () => {
     expect(numericState(st("6.4"))).toBe(6.4);
     expect(numericState(st("unavailable"))).toBeUndefined();
     expect(numericState(undefined)).toBeUndefined();
+  });
+});
+
+describe("pairDoorSensors", () => {
+  const row = (entity: string, name: string, device_class = "door", state = "off") => {
+    const value: HassEntity = { ...st(state, entity), attributes: { device_class } };
+    return { entry: { entity }, name, entity: value, status: openingStatus(value) };
+  };
+  const pairs = (rows: ReturnType<typeof row>[]) =>
+    [...pairDoorSensors(rows)].map(([id, sensor]) => [id, sensor.entry.entity]);
+
+  it("matches a door sensor to the lock or cover of the same name", () => {
+    expect(pairs([
+      row("lock.front", "Front Door Lock"),
+      row("binary_sensor.front", "front door"),
+      row("cover.garage", "Garage Door", "garage"),
+      row("binary_sensor.garage", "Garage Door Sensor", "garage_door"),
+    ])).toEqual([["lock.front", "binary_sensor.front"], ["cover.garage", "binary_sensor.garage"]]);
+  });
+
+  it("leaves windows, silent sensors and shared names alone", () => {
+    expect(pairs([row("lock.a", "Patio"), row("binary_sensor.a", "Patio", "window")])).toEqual([]);
+    expect(pairs([row("lock.a", "Patio"), row("binary_sensor.a", "Patio", "door", "unavailable")])).toEqual([]);
+    expect(pairs([row("lock.a", "Patio"), row("binary_sensor.a", "Patio"), row("binary_sensor.b", "Patio")])).toEqual([]);
+    expect(pairs([row("lock.a", "Lock"), row("binary_sensor.a", "Sensor")])).toEqual([]);
   });
 });

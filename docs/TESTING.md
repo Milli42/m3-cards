@@ -1348,14 +1348,17 @@ Mit einem harmlosen `input_boolean` testen.
 | Test | Schritte | Erwartung |
 |---|---|---|
 | Discovery | Ohne `entities` | Findet Tür-, Fenster-, Öffnungs- und Garagentor-Sensoren; `include_area`/`include_label`/`exclude_entities` grenzen ein |
-| Etwas offen | Zwei Sensoren auf `on` | „2 offen" am Header, je eine Kachel mit Dauer, am längsten offen zuerst; darunter eine Zeile „6 geschlossen", die sich ausklappen lässt |
+| Etwas offen | Zwei Fenstersensoren auf `on` | „2 offen" am Header, oben je eine Kachel mit Dauer und Raum, am längsten offen zuerst; geschlossene Fenster in einer Zeile „N weitere geschlossen", ausgeklappt nach Raum sortiert |
+| Schlösser und Tore | Mehrere Locks und Cover, einzelne schalten | Immer alle sichtbar, Reihenfolge bleibt gleich; Schalter links/grün = zu, rechts/amber = offen; während der Fahrt dreht ein Bogen um den Knopf, kein Zurückspringen |
+| Schloss und Türsensor | Türsensor und Schloss mit gleichem Namen, Sensor auf `on`, Schloss verriegelt | Eine gemeinsame Kachel, „Offen" mit Dauer, zählt einmal; Schalter bleibt auf verriegelt |
+| Nur schließen | `show_open_controls: false` | Geschlossene Schalter reagieren nicht, offene lassen sich schließen |
 | Kältewarnung | `outdoor_temperature` unter `cold_below`, ein Sensor länger als `warn_after_minutes` offen | Dauer in Warnfarbe, dahinter Thermometer und Außentemperatur. Warm draußen: keine Warnung |
-| Alles zu | Alle Sensoren auf `off` | Nur Kopfzeile mit Schloss und eine Zeile „Alles zu" mit „Zuletzt geöffnet: X, bis HH:MM" |
+| Alles zu | Alles geschlossen und verriegelt | „Alles gesichert" (ohne Schlösser/Cover „Alles zu") am Header; bei breiter Karte „Zuletzt geöffnet: X, bis HH:MM" in der Zeile der geschlossenen |
 | Animation beim Schließen | Einen von zwei offenen Sensoren schließen | Keine Sprünge: bleibende Kacheln gleiten an ihren Platz, die geschlossene blendet an ihrer Stelle aus, die Zahl rollt, die Höhe gleitet. Gleiches beim Öffnen |
 | Animation aus | Reduced Motion an bzw. `animation: off` | Wechsel ohne Animation, Endzustand stimmt |
 | Nicht erreichbar | Einen Sensor auf `unavailable` | Als nicht erreichbar gezeigt, nie als geschlossen gezählt |
 | Dauer nach Neustart | HA neu starten, während ein Fenster offen ist | Dauer kommt aus dem Recorder, beginnt nicht bei „2 Min." |
-| Am Handy | Karte in 390 px Breite | Zwei Spalten, nichts läuft über den Rand |
+| Am Handy | Karte in 326 und 393 px Breite, langer Gerätename | Zwei Spalten, lange Namen brechen auf zwei Zeilen um, nichts läuft über den Rand |
 
 ## M3 Vehicle Card
 

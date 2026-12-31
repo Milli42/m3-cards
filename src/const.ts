@@ -2225,7 +2225,7 @@ export const DEFAULT_CHIP_BUTTONS_RADIUS = RADIUS.card;
 export const CHIP_BUTTON_HEIGHT = 34;
 export const CHIP_BUTTON_ICON_SIZE = 18;
 
-// ---- Level tiles: Lights, Blinds and Switches Overview, Openings ------------
+// ---- Level tiles: Lights, Blinds and Switches Overview ----------------------
 export const LEVEL_TILE_HEIGHT = HEIGHT.segmented;
 export const LEVEL_TILE_RADIUS_ON = 14;
 export const LEVEL_TILE_RADIUS_PRESSED = 10;
@@ -2244,8 +2244,6 @@ export const LEVEL_MIN_FILL = 10;
 /** Beyond these the marks get too small to count, and the tile says "3/12". */
 export const LEVEL_DOTS_MAX = 6;
 export const LEVEL_SEGMENTS_MAX = 10;
-/** How far an open window's or door's fill reaches. It is open, not half open. */
-export const LEVEL_AJAR_FILL = 86;
 
 export const DEFAULT_LIGHTS_OVERVIEW_RADIUS = RADIUS.card;
 export const DEFAULT_LIGHTS_OVERVIEW_ICON = "mdi:lightbulb-group";
@@ -3246,6 +3244,14 @@ export const OPENINGS_GROUP_RADIUS_OUTER = RADIUS.row;
 export const OPENINGS_GROUP_RADIUS_INNER = RADIUS.segmentInner;
 export const OPENINGS_GROUP_RADIUS_PRESSED = RADIUS.rowActive;
 export const OPENINGS_GROUP_GAP = SPACING.segmentGap;
+/** Closed and open tiles, and the wells and switches on them. */
+export const OPENINGS_TILE_HEIGHT = 52;
+export const OPENINGS_TILE_TINT = 7;
+export const OPENINGS_OPEN_TINT = 20;
+export const OPENINGS_SWITCH_TINT = 22;
+export const OPENINGS_ICON_WELL = 32;
+/** How long a sent command may stand in for the state it should bring. */
+export const OPENINGS_PENDING_MS = 5000;
 /** The icon wells, as a share of the amber. */
 export const OPENINGS_ICON_TINT = 20;
 /** The count of open sensors beside the header. */

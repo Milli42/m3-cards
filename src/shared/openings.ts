@@ -141,6 +141,38 @@ export function sortOpen<T extends { since?: number; name: string }>(rows: T[], 
   });
 }
 
+const DOOR_CLASSES = new Set(["door", "garage_door", "opening"]);
+
+/** "Front Door Lock" and "Front Door" are the same door. */
+const doorName = (name: string): string =>
+  name.toLowerCase().replace(/\b(lock|schloss|sensor|contact|kontakt)\b/g, " ").replace(/\s+/g, " ").trim();
+
+/**
+ * The sensor on the door that a lock or cover operates, by control entity id.
+ * The two are separate devices more often than not, so what ties them
+ * together is the name. Two sensors, or two controls, that share one are
+ * anybody's guess and stay apart.
+ */
+export function pairDoorSensors<T extends { entry: { entity: string }; name: string; entity?: HassEntity; status: OpeningStatus }>(
+  rows: T[],
+): Map<string, T> {
+  const byName = new Map<string, { controls: T[]; sensors: T[] }>();
+  for (const row of rows) {
+    const control = openingKind(row.entry.entity) !== "sensor";
+    if (!control && (row.status === "missing" || !DOOR_CLASSES.has(row.entity?.attributes.device_class))) continue;
+    const name = doorName(row.name);
+    if (!name) continue;
+    const group = byName.get(name) ?? { controls: [], sensors: [] };
+    (control ? group.controls : group.sensors).push(row);
+    byName.set(name, group);
+  }
+  const pairs = new Map<string, T>();
+  for (const { controls, sensors } of byName.values()) {
+    if (controls.length === 1 && sensors.length === 1) pairs.set(controls[0].entry.entity, sensors[0]);
+  }
+  return pairs;
+}
+
 /** The sensor closed most recently: the one the "all closed" line names. */
 export function latestClosed<T extends { since?: number }>(rows: T[]): T | undefined {
   let best: T | undefined;
