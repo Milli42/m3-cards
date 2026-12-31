@@ -669,7 +669,7 @@ export class M3OpeningsCard extends TemplatedCard(LitElement) implements Lovelac
       label,
       lead: html`<span class="well"><ha-icon icon=${missing ? "mdi:alert-circle-outline" : this._rowIcon(row, open)}></ha-icon></span>`,
       sub: open || missing || room
-        ? html`<span class=${highlight ? "warn" : ""}>${time}${cold ? ` · ${cold}` : ""}</span>${room ? html`<span class="room">${room}</span>` : nothing}`
+        ? html`${time ? html`<span class=${highlight ? "warn" : ""}>${time}${cold ? ` · ${cold}` : ""}</span>` : nothing}${room ? html`<span class="room">${room}</span>` : nothing}`
         : undefined,
     });
   }
