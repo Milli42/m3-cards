@@ -492,7 +492,7 @@ export interface M3EnergyFlowCardConfig extends DetailModeConfig {
    * `compact`: the nodes side by side in one row, about as tall as a tile,
    * for a half-width slot next to a weather or status card (#54).
    * `power-station`: direct power readings and battery levels in two rows.
-   * `water`: current water flow with a compact gauge and animated waves.
+   * `water`: a tap that runs with the current water flow, over today's and the month's usage.
    */
   layout?: "full" | "compact" | "power-station" | "water";
   /** Current water flow rate sensor (not a cumulative water meter). */
@@ -500,7 +500,7 @@ export interface M3EnergyFlowCardConfig extends DetailModeConfig {
   /** Optional water volume used so far today and this month, respectively. */
   water_daily_entity?: string;
   water_monthly_entity?: string;
-  /** Gauge scale maximum, in the water sensor's own units. */
+  /** Flow at which the tap is fully open, in the water sensor's own units. */
   water_max?: number;
   /** The header with name and subtitle. Default: on for `full` only. */
   show_header?: boolean;

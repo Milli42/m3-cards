@@ -52,17 +52,23 @@ async function createCard(configOverride = config) {
   return card;
 }
 
+/** A number the water scene hands to its drawing. */
+function tapVar(card: { values(): unknown[] }, name: string): number {
+  const style = card.values().find((v): v is string => typeof v === "string" && v.includes(`--${name}:`));
+  return parseFloat(style!.split(`--${name}:`)[1]);
+}
+
 describe("Energy Flow water layout", () => {
   const water: M3EnergyFlowCardConfig = { type: config.type, layout: "water", water_entity: "sensor.flow", water_max: 8 };
   beforeEach(() => vi.stubGlobal("window", new EventTarget()));
   afterEach(() => vi.unstubAllGlobals());
 
-  it("uses the flow sensor directly, sizes the gauge, and opens the sensor history without Energy requests", async () => {
+  it("uses the flow sensor directly, opens the tap with it, and opens the sensor history without Energy requests", async () => {
     const card = await createCard(water);
     card.hass = hass({ flow: ["2.4", "gal/min"] });
     card.onUpdate();
     expect(card.hass.callWS).not.toHaveBeenCalled();
-    expect(card.values()).toEqual(expect.arrayContaining(["2.4", "gal/min", "Flowing", "width: 30%", "water-moving"]));
+    expect(card.values()).toEqual(expect.arrayContaining(["2.4", "gal/min", "Flowing", "water-moving"]));
     expect(card.values()).not.toContain("Today");
     expect(card.values()).not.toContain("Month");
     const dispatch = vi.spyOn(card, "dispatchEvent");
@@ -77,10 +83,10 @@ describe("Energy Flow water layout", () => {
     const card = await createCard(totals);
     const before = hass({ flow: ["0", "gal/min"], today: ["0", "gal"], month: ["1250.5", "L"] });
     card.hass = before;
-    expect(card.values()).toEqual(expect.arrayContaining(["No flow", "Today", "0 gal", "Month", "1,250.5 L"]));
+    expect(card.values()).toEqual(expect.arrayContaining(["Not running", "Today", "Today: 0 gal", "Month", "Month: 1,251 L"]));
     card.hass = { ...before, states: { ...before.states, "sensor.today": { ...before.states["sensor.today"], state: "unavailable" } } };
     expect(card.acceptsHass(before)).toBe(true);
-    expect(card.values()).not.toContain("0 gal");
+    expect(card.values()).not.toContain("Today: 0 gal");
     expect(card.values()).toContain("—");
 
     const dispatch = vi.spyOn(card, "dispatchEvent");
@@ -91,21 +97,22 @@ describe("Energy Flow water layout", () => {
     const monthlyOnly = { ...totals, water_daily_entity: undefined };
     card.setConfig(monthlyOnly);
     expect(card.values()).not.toContain("Today");
-    expect(card.values()).toContain("1,250.5 L");
+    expect(card.values()).toContain("Month: 1,251 L");
   });
 
   it.each([
-    ["0", "0", "No flow", "width: 0%"],
-    ["unavailable", "—", "Unavailable", "width: 0%"],
-    ["-1", "—", "Unavailable", "width: 0%"],
-  ])("keeps the gauge still when the reading is %s", async (state, text, status, width) => {
+    ["0", "0", "Not running", ""],
+    ["unavailable", "—", "Unavailable", "unknown"],
+    ["-1", "—", "Unavailable", "unknown"],
+  ])("keeps the tap shut when the reading is %s", async (state, text, status, known) => {
     const card = await createCard(water);
     const before = hass({ flow: ["3", "L/min"] });
     card.hass = before;
     card.hass = hass({ flow: [state, "L/min"] });
     expect(card.acceptsHass(before)).toBe(true);
-    expect(card.values()).toEqual(expect.arrayContaining([text, status, width]));
+    expect(card.values()).toEqual(expect.arrayContaining([text, status, known]));
     expect(card.values()).not.toContain("water-moving");
+    expect(tapVar(card, "tap-stream")).toBe(0);
   });
 
   it("offers flow and total sensors, scale and animation controls for the water layout", async () => {
@@ -124,10 +131,35 @@ describe("Energy Flow water layout", () => {
     }
   });
 
-  it("caps the gauge but not the reading and allows motion to be disabled", async () => {
+  it("opens the tap further with the flow, up to the maximum, and calls out a heavy one", async () => {
+    const card = await createCard(water);
+    const at = (flow: string) => {
+      card.hass = hass({ flow: [flow, "gal/min"] });
+      return { stream: tapVar(card, "tap-stream"), heavy: card.values().includes("Heavy flow") };
+    };
+    const [trickle, shower, sprinklers, over] = ["0.5", "2.4", "6.4", "20"].map(at);
+    expect(trickle.stream).toBeLessThan(shower.stream);
+    expect(shower.stream).toBeLessThan(sprinklers.stream);
+    expect(over.stream).toBe(1);
+    expect([trickle, shower, sprinklers, over].map((r) => r.heavy)).toEqual([false, false, true, true]);
+  });
+
+  it.each([
+    ["0.0004", "<0.001"],
+    ["0.125", "0.125"],
+    ["2.4083", "2.41"],
+    ["12.345", "12.3"],
+    ["3186.42", "3,186"],
+  ])("shortens a reading of %s to %s", async (state, text) => {
+    const card = await createCard(water);
+    card.hass = hass({ flow: [state, "gal/min"] });
+    expect(card.values()).toContain(text);
+  });
+
+  it("does not cap the reading and allows motion to be disabled", async () => {
     const card = await createCard({ ...water, animation: "off" });
     card.hass = hass({ flow: ["12.3", "L/min"] });
-    expect(card.values()).toEqual(expect.arrayContaining(["12.3", "L/min", "Flowing", "width: 100%"]));
+    expect(card.values()).toEqual(expect.arrayContaining(["12.3", "L/min", "Heavy flow", "no-animations"]));
     expect(card.values()).not.toContain("water-moving");
   });
 });

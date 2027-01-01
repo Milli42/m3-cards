@@ -19,9 +19,7 @@ import {
   CARD_VERSION,
   DEFAULT_FLOW_RADIUS,
   DEFAULT_FLOW_ICON,
-  FLOW_WATER_TOTAL_RADIUS,
-  FLOW_WATER_TOTAL_MIN_HEIGHT,
-  FLOW_WATER_TOTAL_GAP,
+  FLOW_TAP_HEAVY,
   FLOW_NODE_PV_COLOR,
   FLOW_NODE_GRID_COLOR,
   FLOW_NODE_HOME_COLOR,
@@ -39,7 +37,7 @@ import {
   resolveThemeColor,
   buildCssVars,
   resolveCommonColors,
-  tintOn, foregroundOn, fillColor, foregroundColor,
+  tintOn, foregroundOn, fillColor, foregroundColor, mixOnSurface, onLightSurface,
 } from "./shared/color-config";
 import { cssNumber } from "./shared/css-safe";
 import { glassCardStyles, glassCardClass } from "./shared/glass-card";
@@ -51,6 +49,7 @@ import { localize, type TranslationKey } from "./localize";
 import { formatNumber } from "./shared/formatting";
 import { hassChangeMatters } from "./shared/should-update";
 import { openEntityDetail } from "./shared/entity-detail";
+import { renderPool, renderSplash, renderTap, tapOpening, waterTapStyles, waterTone } from "./shared/water-tap";
 import { TemplatedCard } from "./shared/templated-card";
 
 console.info(
@@ -141,6 +140,8 @@ export class M3EnergyFlowCard extends TemplatedCard(LitElement) implements Lovel
   private _refreshTimer?: number;
   private _lastFetchKey?: string;
   private _energyRequest?: symbol;
+  /** How fast the water runs, as a playback rate. */
+  private _waterPace = 1;
 
   public static async getConfigElement(): Promise<LovelaceCardEditor> {
     await import("./m3-energy-flow-card-editor");
@@ -212,6 +213,22 @@ export class M3EnergyFlowCard extends TemplatedCard(LitElement) implements Lovel
   protected updated(changed: PropertyValues): void {
     super.updated(changed);
     this._maybeFetch();
+    this._paceWater();
+  }
+
+  /**
+   * The flow sets the speed of the running animations. Through their playback
+   * rate rather than `animation-duration`: a new duration re-times an animation
+   * under way, and the water would jump at every reading.
+   */
+  private _paceWater(): void {
+    const scene = this.renderRoot?.querySelector?.(".tap-scene.water-moving");
+    if (!scene?.getAnimations) return;
+    for (const animation of scene.getAnimations({ subtree: true })) {
+      if ("animationName" in animation && animation.playbackRate !== this._waterPace) {
+        animation.updatePlaybackRate(this._waterPace);
+      }
+    }
   }
 
   private get _isDirectLayout(): boolean {
@@ -602,7 +619,7 @@ export class M3EnergyFlowCard extends TemplatedCard(LitElement) implements Lovel
         <ha-card style=${`${cssVars} border-radius: ${radius};`}>
           <div class="card-inner ${water ? "water-card" : "station"} ${glassCardClass(this._config.glass_background)}"
             style=${`border-radius: ${radius};${cardBackgroundCss ? ` background: ${cardBackgroundCss};` : ""}`}>
-            ${water ? html`${this._renderWater()}${this._renderWaterTotals()}` : html`
+            ${water ? this._renderWater(textColorCss) : html`
               ${showHeader ? renderCardHeader({ icon, name, subtitle }) : nothing}
               ${this._renderPowerStation({ pv: pvColor, grid: gridColor, home: homeColor, battery: batteryColor })}
             `}
@@ -706,67 +723,103 @@ export class M3EnergyFlowCard extends TemplatedCard(LitElement) implements Lovel
     return tintOn(this, color, opacity === undefined ? undefined : Math.max(0, Math.min(100, opacity)), defaultPercent);
   }
 
-  private _renderWater() {
-    const c = this._config!;
-    const id = c.water_entity;
-    const st = id ? this.hass?.states[id] : undefined;
-    const rate = cssNumber(st?.state);
-    const valid = rate !== undefined && rate >= 0;
-    const flowing = valid && rate > 0;
-    const scale = cssNumber(c.water_max);
-    const maximum = scale !== undefined && scale > 0 ? scale : 10;
-    const fill = valid ? Math.min(1, rate / maximum) * 100 : 0;
-    const unit = st?.attributes.unit_of_measurement;
-    const digits = (value: number) => formatNumber(this._language, value, { maximumFractionDigits: 3 });
-    const amount = valid ? (flowing && rate < 0.001 ? `<${digits(0.001)}` : digits(rate)) : "—";
-
-    const status = this._t(!valid ? "unavailable" : flowing ? "flow_water_active" : "flow_water_idle");
-    const content = html`
-      <span class="water-copy">
-        <span class="water-name">${c.name || this._t("flow_water_name")}</span>
-        <span class="water-value">${amount}${valid && typeof unit === "string" && unit
-          ? html`<span class="water-unit"> ${unit}</span>` : nothing}</span>
-        <span class="water-status">${status}</span>
-      </span>
-      <span class="water-art ${flowing ? "water-active" : ""}" aria-hidden="true">
-        <ha-icon icon=${c.icon || "mdi:water"}></ha-icon>
-        <svg viewBox="0 0 80 28" preserveAspectRatio="none" focusable="false">
-          <g class=${flowing && shouldAnimate(c.animation) ? "water-moving" : ""}>
-            <path d="M0 9 Q10 2 20 9 T40 9 T60 9 T80 9 T100 9 T120 9 V28 H0 Z"></path>
-            <path d="M0 17 Q10 10 20 17 T40 17 T60 17 T80 17 T100 17 T120 17 V28 H0 Z"></path>
-          </g>
-        </svg>
-      </span>
-      <span class="water-track" aria-hidden="true"><span class="water-fill" style=${`width: ${fill}%`}></span></span>
-    `;
-    return st ? html`
-      <button class="water-layout flow-detail-button" type="button" @click=${() => openEntityDetail(this, id)}>${content}</button>
-    ` : html`<div class="water-layout">${content}</div>`;
+  /** Fewer decimals as a number grows, so any reading fits beside the tap. */
+  private _waterNumber(value: number): string {
+    const places = value < 1 ? 3 : value < 10 ? 2 : value < 1000 ? 1 : 0;
+    return value > 0 && value < 0.001
+      ? `<${formatNumber(this._language, 0.001, { maximumFractionDigits: 3 })}`
+      : formatNumber(this._language, value, { maximumFractionDigits: places });
   }
 
-  private _renderWaterTotals() {
-    const c = this._config!;
-    if (!c.water_daily_entity && !c.water_monthly_entity) return nothing;
-    const total = (id: string | undefined, label: string) => {
-      if (!id) return nothing;
-      const state = this.hass?.states[id];
-      const value = cssNumber(state?.state);
-      const unit = state?.attributes.unit_of_measurement;
-      const amount = value !== undefined && value >= 0
-        ? `${formatNumber(this._language, value, { maximumFractionDigits: 3 })}${typeof unit === "string" && unit ? ` ${unit}` : ""}`
-        : "—";
-      const content = html`
-        <span class="water-total-label">${label}</span>
-        <span class="water-total-value">${amount}</span>
-      `;
-      return state ? html`
-        <button class="flow-detail-button water-total" type="button" @click=${() => openEntityDetail(this, id)}>${content}</button>
-      ` : html`<div class="water-total">${content}</div>`;
+  /** A water sensor's reading. Negative and non-numeric states read as unavailable. */
+  private _waterReading(id: string | undefined) {
+    const state = id ? this.hass?.states[id] : undefined;
+    const raw = cssNumber(state?.state);
+    const value = raw !== undefined && raw >= 0 ? raw : undefined;
+    const unit = state?.attributes.unit_of_measurement;
+    return {
+      exists: !!state,
+      value,
+      text: value === undefined ? "—" : this._waterNumber(value),
+      unit: value !== undefined && typeof unit === "string" ? unit : "",
     };
+  }
+
+  /** A part of the scene that opens its sensor, or plain text while there is none. */
+  private _waterPart(id: string | undefined, exists: boolean, cls: string, label: string, content: unknown) {
+    return exists
+      ? html`<button class="flow-detail-button ${cls}" type="button" aria-label=${label} @click=${() => openEntityDetail(this, id)}>${content}</button>`
+      : html`<div class=${cls}>${content}</div>`;
+  }
+
+  private _renderWater(textColorCss: string) {
+    const c = this._config!;
+    const rate = this._waterReading(c.water_entity);
+    const scale = cssNumber(c.water_max);
+    const share = Math.min(1, (rate.value ?? 0) / (scale !== undefined && scale > 0 ? scale : 10));
+    const flowing = share > 0;
+    const known = rate.value !== undefined;
+    const open = flowing ? tapOpening(share) : 0;
+    const animate = shouldAnimate(c.animation);
+    this._waterPace = 0.6 + 1.4 * open;
+
+    const light = onLightSurface(this);
+    const water = known ? waterTone(light ? "light" : "dark", share) : mixOnSurface(this, "var(--primary-text-color)", 14);
+    const crest = light ? "#ffffff" : waterTone("ink", share);
+    const vars = buildCssVars({
+      "tap-water": water,
+      "tap-water-mid": mixOnSurface(this, water, 74),
+      "tap-water-back": mixOnSurface(this, water, 48),
+      "tap-on-water": foregroundOn(textColorCss, water, 4.5, this),
+      "tap-icon": known ? foregroundColor(this, waterTone("ink", share)) : "var(--m3p-secondary-text)",
+      "tap-crest": crest,
+      "tap-metal": light ? "#8d97a4" : "#727c89",
+      "tap-shine": light ? "#c3cad3" : "#a9b3bf",
+      "tap-joint": light ? "#6b7480" : "#4c545f",
+      "tap-chop": flowing ? (0.2 + 0.38 * share).toFixed(3) : "0.08",
+      "tap-stream": flowing ? (0.14 + 0.86 * open).toFixed(3) : "0",
+      "tap-turn": flowing ? `${(-9 - 21 * open).toFixed(1)}deg` : "0deg",
+    });
+
+    const name = c.name || this._t("flow_water_name");
+    const status = this._t(
+      !known ? "unavailable"
+        : !flowing ? "flow_water_idle"
+          : share >= FLOW_TAP_HEAVY ? "flow_water_heavy" : "flow_water_active",
+    );
+    const label = (title: string, text: string, unit: string) => `${title}: ${text}${unit ? ` ${unit}` : ""}`;
+    const totals = [
+      { id: c.water_daily_entity, title: this._t("flow_water_today") },
+      { id: c.water_monthly_entity, title: this._t("flow_water_month") },
+    ].filter((t) => !!t.id);
+
     return html`
-      <div class="water-totals">
-        ${total(c.water_daily_entity, this._t("flow_water_today"))}
-        ${total(c.water_monthly_entity, this._t("flow_water_month"))}
+      <div
+        class="tap-scene ${flowing ? "on" : ""} ${known ? "" : "unknown"} ${flowing && animate ? "water-moving" : ""} ${animate ? "" : "no-animations"} ${totals.length === 0 ? "bare" : totals.length === 1 ? "single" : ""}"
+        style=${vars}
+      >
+        ${renderTap()}
+        <div class="tap-pool" aria-hidden="true">${renderPool()}</div>
+        ${renderSplash()}
+        ${this._waterPart(c.water_entity, rate.exists, "tap-reading", `${label(name, rate.text, rate.unit)}, ${status}`, html`
+          <span class="tap-head">
+            <ha-icon icon=${c.icon || "mdi:water"} aria-hidden="true"></ha-icon>
+            <span class="tap-name">${name}</span>
+            <span class="tap-status">${status}</span>
+          </span>
+          <span class="tap-rate ${rate.text.length > 4 ? "long" : ""}">${rate.text}${rate.unit ? html`<span class="tap-unit">${rate.unit}</span>` : nothing}</span>
+        `)}
+        ${totals.length
+          ? html`<div class="tap-totals">
+              ${totals.map(({ id, title }) => {
+                const total = this._waterReading(id);
+                return this._waterPart(id, total.exists, "tap-total", label(title, total.text, total.unit), html`
+                  <span class="tap-total-label">${title}</span>
+                  <span class="tap-total-value">${total.text}${total.unit ? html`<span class="tap-total-unit">${total.unit}</span>` : nothing}</span>
+                `);
+              })}
+            </div>`
+          : nothing}
       </div>
     `;
   }
@@ -1055,111 +1108,6 @@ export class M3EnergyFlowCard extends TemplatedCard(LitElement) implements Lovel
         font-size: 10px;
       }
 
-      .card-inner.water-card {
-        padding: var(--m3-group-padding, 6px);
-        gap: ${FLOW_WATER_TOTAL_GAP}px;
-      }
-      .water-layout {
-        display: grid;
-        grid-template-columns: minmax(0, 1fr) clamp(45px, 26%, 96px);
-        gap: 7px 10px;
-        align-items: stretch;
-        padding: 6px 8px;
-        border-radius: 16px;
-        text-align: start;
-        --water-blue: #43a5e4;
-      }
-      .water-copy {
-        display: grid;
-        align-content: center;
-        gap: 2px;
-        overflow-wrap: anywhere;
-      }
-      .water-name, .water-status {
-        color: var(--m3p-secondary-text);
-        font-size: 11px;
-        line-height: 1.2;
-      }
-      .water-name { font-weight: 650; }
-      .water-value {
-        color: var(--m3p-text);
-        font-size: 20px;
-        font-weight: 700;
-        line-height: 1.15;
-        font-variant-numeric: tabular-nums;
-      }
-      .water-unit { font-size: 11px; font-weight: 650; }
-      .water-art {
-        position: relative;
-        display: grid;
-        justify-items: center;
-        padding-top: 5px;
-        min-height: 52px;
-        overflow: hidden;
-        border-radius: 14px;
-        color: var(--water-blue);
-        background-color: color-mix(in srgb, var(--water-blue) 15%, transparent);
-        --mdc-icon-size: 18px;
-      }
-      .water-art svg {
-        position: absolute;
-        inset: auto 0 0;
-        width: 100%;
-        height: 24px;
-        fill: currentColor;
-        opacity: 0.42;
-      }
-      .water-active svg { opacity: 0.95; }
-      .water-art path:first-child { opacity: 0.35; }
-      .water-art path:last-child { opacity: 0.70; }
-      .water-moving { animation: m3-water-flow 1.8s linear infinite; }
-      @keyframes m3-water-flow { to { transform: translateX(-40px); } }
-      @media (prefers-reduced-motion: reduce) {
-        .water-moving { animation: none; }
-      }
-      .water-track {
-        grid-column: 1 / -1;
-        height: 4px;
-        overflow: hidden;
-        border-radius: 4px;
-        background-color: color-mix(in srgb, var(--water-blue) 20%, transparent);
-      }
-      .water-fill { display: block; height: 100%; background-color: var(--water-blue); }
-      .water-totals {
-        display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(min(100%, 6rem), 1fr));
-        gap: ${FLOW_WATER_TOTAL_GAP}px;
-        margin: 0 8px 2px;
-      }
-      .water-totals .water-total {
-        box-sizing: border-box;
-        display: grid;
-        align-content: center;
-        gap: 2px;
-        min-height: ${FLOW_WATER_TOTAL_MIN_HEIGHT}px;
-        padding: 5px 8px;
-        border-radius: ${FLOW_WATER_TOTAL_RADIUS}px;
-        background-color: color-mix(in srgb, var(--m3p-text) 5%, transparent);
-        text-align: start;
-        overflow-wrap: anywhere;
-      }
-      .water-total-label {
-        color: var(--m3p-secondary-text);
-        font-size: 11px;
-        line-height: 1.2;
-      }
-      .water-total-value {
-        color: var(--m3p-text);
-        font-size: 14px;
-        font-weight: 700;
-        line-height: 1.2;
-        font-variant-numeric: tabular-nums;
-      }
-      @media (hover: hover) {
-        .water-totals .flow-detail-button:hover {
-          background-color: color-mix(in srgb, var(--m3p-text) 10%, transparent);
-        }
-      }
       .card-inner.station {
         gap: 0;
         padding: var(--m3-group-padding, 6px);
@@ -1349,6 +1297,7 @@ export class M3EnergyFlowCard extends TemplatedCard(LitElement) implements Lovel
         }
       }
       `,
+    waterTapStyles,
   ];
 }
 
