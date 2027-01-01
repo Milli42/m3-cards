@@ -2732,6 +2732,8 @@ export const VEHICLE_TRUCK_BUTTON = 44;
 export const VEHICLE_COLOR_ON = PALETTE.cool;
 /** At or below this charge, unplugged, the truck asks for the cable. */
 export const VEHICLE_LOW_BATTERY = 20;
+/** At or below this many %, the 12 V battery counts as low, unless the slot sets `warn_below`. */
+export const VEHICLE_LOW_12V = 40;
 /** How long the charging ↔ parked change takes; the fold's duration. */
 export const VEHICLE_MORPH_MS = 320;
 

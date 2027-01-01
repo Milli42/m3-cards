@@ -107,6 +107,7 @@ import {
   type ResolvedVehicle,
   type SlotReading,
 } from "./shared/vehicle";
+import { renderGauge, renderOdometer, stripStyles } from "./shared/vehicle-strip";
 import { batteryTone, renderTruck, truckStyles } from "./shared/vehicle-truck";
 
 /**
@@ -427,6 +428,8 @@ export class M3VehicleCard extends TemplatedCard(LitElement) implements Lovelace
     switch (block) {
       case "energy":
         return this._renderEnergy(v);
+      case "strip":
+        return this._renderStrip(v);
       case "alerts":
         return this._renderAlerts(this._activeAlerts(v, now));
       case "chips":
@@ -714,6 +717,48 @@ export class M3VehicleCard extends TemplatedCard(LitElement) implements Lovelace
       ?.setAttribute("d", buildWavePath(0, geom.end, this._waveAmplitude, VEHICLE_WAVE_WAVELENGTH, this._wavePhase, geom.mid));
   }
 
+  // ---- the 12 V battery and the odometer ---------------------------------------------
+
+  private _renderStrip(v: ResolvedVehicle) {
+    const { aux, odometer } = v;
+    if (!aux && !odometer) return nothing;
+    const auxValue =
+      aux &&
+      (aux.percent === undefined
+        ? this._value(aux.reading, 1)
+        : formatNumber(this._language, aux.percent / 100, { style: "percent", maximumFractionDigits: 0 }));
+    const lowInk = aux?.low ? `color: ${foregroundColor(this, VEHICLE_COLOR_WARN)};` : "";
+    // Charging or driving, the big battery tops up the small one.
+    return html`<div class="strip ${v.mode === "charging" || v.mode === "driving" ? "fed" : ""}">
+      ${aux
+        ? this._renderStripItem(
+            aux.reading,
+            `${this._t("vehicle_12v")} ${auxValue}`,
+            html`12V
+              ${aux.percent === undefined
+                ? html`<ha-icon icon="mdi:car-battery"></ha-icon>`
+                : renderGauge(aux.percent, batteryTone(aux.percent))}
+              <span class="strip-value" style=${lowInk}>${auxValue}</span>`,
+          )
+        : nothing}
+      ${odometer
+        ? this._renderStripItem(
+            odometer,
+            `${this._t("vehicle_odometer")} ${this._value(odometer.num === undefined ? odometer : { ...odometer, num: Math.floor(odometer.num) })}`,
+            odometer.ok && odometer.num !== undefined
+              ? html`${renderOdometer(odometer.num)}${odometer.unit ?? ""}`
+              : html`<ha-icon icon="mdi:counter"></ha-icon><span class="strip-value">${this._value(odometer)}</span>`,
+          )
+        : nothing}
+    </div>`;
+  }
+
+  /** One half of the strip: a button to the entity's details when there is one. */
+  private _renderStripItem(reading: SlotReading, label: string, body: unknown) {
+    if (!reading.entityId) return html`<div class="strip-item" role="img" aria-label=${label}>${body}</div>`;
+    return html`<button class="strip-item" aria-label=${label} @click=${() => this._run(undefined, reading.entityId)}>${body}</button>`;
+  }
+
   // ---- alerts, chips, actions, footer -------------------------------------------------
 
   private _activeAlerts(v: ResolvedVehicle, now: number): VehicleAlertConfig[] {
@@ -868,6 +913,8 @@ export class M3VehicleCard extends TemplatedCard(LitElement) implements Lovelace
     switch (block) {
       case "energy":
         return this._renderScene(v);
+      case "strip":
+        return this._renderStrip(v);
       case "alerts":
         return this._renderAlerts(this._activeAlerts(v, now).slice(line ? 1 : 0));
       case "chips":
@@ -911,6 +958,8 @@ export class M3VehicleCard extends TemplatedCard(LitElement) implements Lovelace
       return { icon: "mdi:clock-alert-outline", text: this._t("vehicle_stale").replace("{t}", reported), warn: true };
     }
     const limit = this._percent(v.limit);
+    // Charging tops up the 12 V battery too, so then the charge time keeps the line.
+    if (v.aux?.low && v.mode !== "charging") return { icon: "mdi:car-battery", text: this._t("vehicle_12v_low"), warn: true };
     if (v.mode === "charging") {
       const parts: string[] = [];
       if (v.powerKw !== undefined) parts.push(`${this._num(v.powerKw, 1)} kW`);
@@ -934,7 +983,7 @@ export class M3VehicleCard extends TemplatedCard(LitElement) implements Lovelace
       }
     } else if (v.mode === "plugged" && limit !== undefined) {
       return { icon: "mdi:power-plug", text: this._t("vehicle_limit").replace("{n}", this._num(limit)) };
-    } else if (v.mode === "parked" && conditionsReadable(this.hass, this._config?.alerts, v.primaryEntity)) {
+    } else if (v.mode === "parked" && v.aux?.reading.ok !== false && conditionsReadable(this.hass, this._config?.alerts, v.primaryEntity)) {
       return { icon: "mdi:check-circle-outline", text: this._t("vehicle_all_good") };
     }
     if (v.reportedAt === undefined || !reported) return undefined;
@@ -991,6 +1040,7 @@ export class M3VehicleCard extends TemplatedCard(LitElement) implements Lovelace
     pillChevronStyles,
     infoChipStyles,
     truckStyles,
+    stripStyles,
     css`
       .card-inner {
         display: flex;

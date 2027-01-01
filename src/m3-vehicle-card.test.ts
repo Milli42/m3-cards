@@ -66,6 +66,31 @@ describe("Vehicle card, truck look", () => {
     expect(gone).toContain("–");
   });
 
+  it("shows the strip only for what is mapped, in both looks", async () => {
+    const both = { battery_12v: "sensor.aux", odometer: "sensor.odo" };
+    const states = { "sensor.aux": "87", "sensor.odo": "12486.7" };
+    expect(await rendered({}, states)).not.toContain("Odometer 12,486");
+    for (const look of ["truck", "classic"] as const) {
+      const values = await rendered({ ...both, look }, states);
+      expect(values).toContain("12V battery 87%");
+      expect(values).toContain("Odometer 12,486");
+      expect(values).toContain("--m3v-digit: 6;");
+    }
+    expect(await rendered({ ...both, layout: ["energy", "actions"] }, states)).not.toContain("12V battery 87%");
+  });
+
+  it("warns on the line about a low 12V battery, but keeps the charge time while charging", async () => {
+    const config = { battery_12v: "sensor.aux", alerts: [door] };
+    expect(await rendered(config, { "sensor.aux": "34" })).toContain("12V battery low");
+    expect(await rendered(config, { "sensor.aux": "87" })).toContain("All good");
+    expect(await rendered(config, { "sensor.aux": "unavailable" })).not.toContain("All good");
+    const charging = await rendered(
+      { ...config, energy: { battery: "sensor.soc", charging: "binary_sensor.charging" } },
+      { "sensor.aux": "34", "binary_sensor.charging": "on" },
+    );
+    expect(charging).not.toContain("12V battery low");
+  });
+
   it("offers the map when a location is mapped and no actions are set", async () => {
     expect(await rendered({ location: "device_tracker.car" })).toContain("mdi:map-marker");
     expect(await rendered({ location: "device_tracker.car", actions: [] })).not.toContain("mdi:map-marker");

@@ -37,6 +37,9 @@ Versionierung folgt [SemVer](https://semver.org/lang/de/).
   still turn the whole room off. Pick them under Switching in the editor, or
   set `toggle_on_entities`. Rooms with none selected work as before.
 - **Vehicle** has a `driving` slot for an ignition, gear or speed entity.
+- **Vehicle** can show the 12V battery and the odometer in a slim strip under
+  the truck. Pick them under Status in the editor, or set `battery_12v` and
+  `odometer`. The card warns when the 12V battery is at 40 % or less.
 - **Top Consumers** adds an opt-in Live period with a segmented power gauge,
   a current device ranking, and an optional whole-home power reading.
 

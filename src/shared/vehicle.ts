@@ -11,6 +11,7 @@ import type {
   VehicleSlot,
   VehicleSlotConfig,
 } from "../types";
+import { VEHICLE_LOW_12V } from "../const";
 import { isTemplate, templateTruthy } from "./template-sub";
 import { matchesStateRule, numericState } from "./state-rules";
 
@@ -40,10 +41,10 @@ const ON_LIKE = new Set(["on", "true", "yes", "1", "connected", "plugged", "plug
 export const DEFAULT_CHARGING_STATES = ["charging", "on", "true"];
 
 /** The default blocks under the header, in order. */
-export const VEHICLE_BLOCKS: readonly VehicleBlock[] = ["energy", "alerts", "chips", "actions", "footer"];
+export const VEHICLE_BLOCKS: readonly VehicleBlock[] = ["energy", "strip", "alerts", "chips", "actions", "footer"];
 
 /** What the fold takes when `collapse_blocks` is not set. Alerts are never taken. */
-export const VEHICLE_DEFAULT_FOLD: readonly VehicleBlock[] = ["chips", "actions", "footer"];
+export const VEHICLE_DEFAULT_FOLD: readonly VehicleBlock[] = ["strip", "chips", "actions", "footer"];
 
 /** One slot, read. `ok: false` means "draw a dash". */
 export interface SlotReading {
@@ -342,6 +343,24 @@ export function isDriving(reading: SlotReading | undefined): boolean | undefined
   return DRIVING_LIKE.has(reading.raw.toLowerCase().replace(/\s+/g, "_"));
 }
 
+/** The 12 V battery: a level in %, or a voltage, which has no level to draw. */
+export interface AuxBattery {
+  reading: SlotReading;
+  percent?: number;
+  low: boolean;
+}
+
+export function auxBattery(hass: HomeAssistant | undefined, slot: VehicleSlot | undefined): AuxBattery | undefined {
+  const reading = readSlot(hass, slot);
+  if (!reading) return undefined;
+  const volts = /^m?v$/i.test(reading.unit ?? "");
+  const percent = reading.ok && reading.num !== undefined && !volts ? Math.max(0, Math.min(100, reading.num)) : undefined;
+  const cfg = slotConfig(slot);
+  const own = cfg?.warn_below !== undefined || cfg?.warn_above !== undefined;
+  // What is low in volts depends on the battery, so only the config can say it.
+  return { reading, percent, low: own ? reading.warn : percent !== undefined && percent <= VEHICLE_LOW_12V };
+}
+
 /** The car's state, for the subtitle and the energy block's shape. */
 export type VehicleMode = "charging" | "plugged" | "driving" | "parked" | "unknown";
 
@@ -359,6 +378,8 @@ export interface ResolvedVehicle {
   powerKw?: number;
   limit?: SlotReading;
   end?: { at: number; estimated: boolean };
+  aux?: AuxBattery;
+  odometer?: SlotReading;
   lock?: LockState;
   lockEntity?: string;
   place?: PlaceReading;
@@ -426,6 +447,8 @@ export function resolveVehicle(
     powerKw: kw,
     limit,
     end,
+    aux: auxBattery(hass, config.battery_12v),
+    odometer: readSlot(hass, config.odometer),
     lock: lockState(lockReading),
     lockEntity: lockReading?.entityId,
     place: placeOf(hass, placeReading),
@@ -455,6 +478,8 @@ export function vehicleEntities(config: M3VehicleCardConfig | undefined): (strin
     slotEntity(config.lock),
     slotEntity(config.location),
     slotEntity(config.driving),
+    slotEntity(config.battery_12v),
+    slotEntity(config.odometer),
     slotEntity(config.last_updated),
     config.collapse_state_entity,
     ...(config.chips ?? []).map((c) => ("entity" in c ? c.entity : undefined)),

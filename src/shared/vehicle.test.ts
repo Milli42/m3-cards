@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { HomeAssistant, M3VehicleCardConfig, VehicleAlertConfig } from "../types";
 import {
   allMet,
+  auxBattery,
   chargeEnd,
   conditionMet,
   conditionsReadable,
@@ -280,7 +281,7 @@ describe("actions and layout", () => {
 
   it("drops unknown and repeated blocks", () => {
     expect(vehicleLayout(["chips", "energy", "chips", "nope" as never])).toEqual(["chips", "energy"]);
-    expect(vehicleLayout(undefined)).toEqual(["energy", "alerts", "chips", "actions", "footer"]);
+    expect(vehicleLayout(undefined)).toEqual(["energy", "strip", "alerts", "chips", "actions", "footer"]);
   });
 
   it("lists every entity it reads", () => {
@@ -288,12 +289,14 @@ describe("actions and layout", () => {
       card({
         energy: { battery: "sensor.soc", charging: { entity: "sensor.cs" } },
         lock: "lock.car",
+        battery_12v: "sensor.aux",
+        odometer: { entity: "sensor.odo" },
         chips: [{ entity: "sensor.tyres" }],
         alerts: [{ when: { entity: "binary_sensor.window" }, text: "x", action: { name: "Lock", entity: "lock.car2", tap_action: { action: "toggle" } } }],
         actions: [{ icon: "a", entity: "climate.car", visible: { entity: "binary_sensor.plug" } }],
       }),
     );
-    for (const id of ["sensor.soc", "sensor.cs", "lock.car", "sensor.tyres", "binary_sensor.window", "lock.car2", "climate.car", "binary_sensor.plug"]) {
+    for (const id of ["sensor.soc", "sensor.cs", "lock.car", "sensor.aux", "sensor.odo", "sensor.tyres", "binary_sensor.window", "lock.car2", "climate.car", "binary_sensor.plug"]) {
       expect(ids).toContain(id);
     }
   });
@@ -318,6 +321,25 @@ describe("driving", () => {
     expect(resolveVehicle(hass, c, NOW).mode).toBe("driving");
     expect(resolveVehicle(hass, card({ ...c, energy: { battery: "sensor.soc", plugged: "binary_sensor.plug" } }), NOW).mode).toBe("plugged");
     expect(vehicleEntities(c)).toContain("sensor.ign");
+  });
+});
+
+describe("auxBattery", () => {
+  const read = (state: string, unit: string, slot: object = {}) =>
+    auxBattery(hassWith({ "sensor.aux": [state, { unit_of_measurement: unit }] }), { entity: "sensor.aux", ...slot });
+
+  it("is low at 40 % or where the slot says", () => {
+    expect(read("87", "%")).toMatchObject({ percent: 87, low: false });
+    expect(read("40", "%")?.low).toBe(true);
+    expect(read("55", "%", { warn_below: 60 })?.low).toBe(true);
+    expect(read("35", "%", { warn_below: 30 })?.low).toBe(false);
+  });
+
+  it("does not read a voltage as a level, nor silence as empty", () => {
+    expect(read("12.6", "V")).toMatchObject({ percent: undefined, low: false });
+    expect(read("11.8", "V", { warn_below: 12 })?.low).toBe(true);
+    expect(read("unavailable", "%")).toMatchObject({ percent: undefined, low: false });
+    expect(auxBattery(hassWith({}), undefined)).toBeUndefined();
   });
 });
 
