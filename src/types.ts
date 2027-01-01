@@ -1962,6 +1962,78 @@ export interface M3UnraidCardConfig extends DetailModeConfig {
   card_version?: string;
 }
 
+/**
+ * How to move a camera. Either one entity to press per direction, or the `ptz`
+ * block of a WebRTC Camera card as it is (`service`, `data_left`,
+ * `data_start_left`, `service_left` and so on).
+ */
+export interface CameraPtzConfig {
+  left?: string;
+  right?: string;
+  up?: string;
+  down?: string;
+  zoom_in?: string;
+  zoom_out?: string;
+  home?: string;
+  /** Pressed on letting go, for a camera that otherwise keeps moving. */
+  stop?: string;
+  service?: string;
+  [key: `data_${string}`]: Record<string, unknown> | undefined;
+  [key: `service_${string}`]: string | undefined;
+}
+
+/** An extra button, in the format of the WebRTC Camera card. */
+export interface CameraShortcutConfig {
+  name?: string;
+  icon?: string;
+  service?: string;
+  service_data?: Record<string, unknown>;
+  more_info?: string;
+}
+
+/** One camera. Options not listed here go to the WebRTC Camera card as they are. */
+export interface CameraConfig {
+  name?: string;
+  entity?: string;
+  /** A go2rtc stream name or address, instead of `entity`. */
+  url?: string;
+  motion?: string | string[];
+  ptz?: CameraPtzConfig;
+  shortcuts?: CameraShortcutConfig[];
+  /** Runs instead of saving the picture to the device. */
+  snapshot?: HaActionConfig;
+  poster?: string;
+  style?: string;
+  [option: string]: unknown;
+}
+
+export interface CameraGroupConfig {
+  name?: string;
+  icon?: string;
+  cameras?: (string | CameraConfig)[];
+}
+
+export interface M3CameraCardConfig extends DetailModeConfig {
+  type: string;
+  /** The buttons. Only the cameras of the chosen one are loaded. */
+  groups?: CameraGroupConfig[];
+  /** Open the first button by itself, or wait for a tap. Default "first". */
+  start?: "first" | "closed";
+  /** Shape of the picture, such as "16:9" (default) or "4:3". */
+  aspect_ratio?: string | number;
+  /** Fill the picture (default), or show all of it with bars. */
+  fit?: "cover" | "contain";
+  accent_color?: string;
+  text_color?: string;
+  secondary_text_color?: string;
+  card_background?: string;
+  animation?: "auto" | "on" | "off";
+  glass_background?: boolean;
+  radius?: number;
+  corners?: CornerRadiusConfig;
+  card_version?: string;
+}
+
 export interface M3NasCardConfig extends NotifyConfigBase, DetailModeConfig {
   type: string;
   /** Which integration supplies the metrics. Defaults per card type. */

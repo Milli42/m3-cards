@@ -1077,6 +1077,24 @@ export const UPDATES_TOGGLE_HEIGHT = 44;
 export const UPDATES_TOGGLE_RADIUS = 18;
 export const UPDATES_COMPACT_ROW_HEIGHT = 36;
 export const UPDATES_COMPACT_ROW_RADIUS = 14;
+// ---- M3 Camera Card -------------------------------------------------
+export const DEFAULT_CAMERA_RADIUS = RADIUS.card;
+export const CAMERA_COLOR = "#5b9bf0";
+export const CAMERA_COLOR_MOTION = "#ffb84d";
+export const CAMERA_ASPECT = "16 / 9";
+/** How long the shutter takes to close or open. */
+export const CAMERA_SHUTTER_MS = 360;
+/** A press longer than this is a hold. The same as in the WebRTC Camera card. */
+export const CAMERA_HOLD_MS = 400;
+/** How often the card looks whether a feed still moves. */
+export const CAMERA_LOOK_MS = 500;
+/** No new picture for this long: reconnecting. And for this long: no signal. */
+export const CAMERA_STALL_MS = 5000;
+export const CAMERA_LOST_MS = 20000;
+/** How long to wait for the WebRTC Camera card before saying that it is missing. */
+export const CAMERA_PLAYER_MS = 10000;
+export const CAMERA_TOAST_MS = 1800;
+
 // ---- M3 Unraid Card -------------------------------------------------
 export const DEFAULT_UNRAID_RADIUS = RADIUS.card;
 /** Where each part counts as hot, in °C. The drive limits are Unraid's own warning defaults. */

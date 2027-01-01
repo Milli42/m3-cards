@@ -411,6 +411,18 @@ implementiert sind. Ein Fehlschlag hier betrifft potenziell alle Karten gleichze
 |---|---|---|
 | Reines Rendering | Karte platzieren | Rendert ohne `hass`-Zustand, keine Konsolenfehler |
 
+## M3 Camera Card
+
+| Test | Schritte | Erwartung |
+|---|---|---|
+| Nur gewählte Kameras laden | Zwischen Knöpfen wechseln, dabei die Verbindungen in go2rtc ansehen | Die alten Verbindungen enden sofort, nur die Kameras des neuen Knopfs sind verbunden |
+| Zwei Kameras | Knopf mit zwei Kameras, kleines Bild antippen | Bilder tauschen ohne neuen Ladevorgang |
+| Schließen | Den gewählten Knopf noch einmal antippen | Blende schließt, keine Verbindung mehr, „… öffnen" in der Mitte |
+| Schwenken | Richtungstaste halten und loslassen, auch neben der Taste | Kamera stoppt beim Loslassen |
+| Bild aufnehmen | iPhone-App, Android-App und Browser | Teilen-Menü auf dem Telefon, sonst Download |
+| Vollbild und Ton | iPhone-App und Browser | Vollbild öffnet, Ton schaltet nur die große Kamera |
+| Signal weg | Kamera vom Strom trennen | Nach 5 s „Verbindet", nach 20 s „Kein Signal", danach von selbst wieder da |
+
 ## M3 Unraid Card
 
 | Test | Schritte | Erwartung |

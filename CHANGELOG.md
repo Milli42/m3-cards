@@ -46,6 +46,11 @@ Versionierung folgt [SemVer](https://semver.org/lang/de/).
 
 ### Added
 
+- **Camera** is a new card: cameras behind buttons, where each button opens one
+  or more and only those are loaded. A shutter closes and opens between them, a
+  second camera sits in the corner until you tap it, and pan, tilt and zoom stay
+  hidden until you need them. It shows the pictures through the WebRTC Camera
+  integration and takes that card's options as they are.
 - **Unraid** is a new card: one server drawn as its own hardware, with CPU, RAM,
   up to two NVMe drives, the main hard drive and the parity drive each showing
   their usage, free space and temperature. Colors follow the heat, the card

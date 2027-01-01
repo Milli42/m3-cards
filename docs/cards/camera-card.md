@@ -1,0 +1,99 @@
+---
+title: M3 Camera Card
+type: m3-camera-card
+category: presence
+display: Camera
+summary: Cameras behind buttons, each opening one or more, with a shutter between them — only the open ones are loaded
+table_order: 4.5
+section_order: 49.5
+---
+
+A row of buttons and one picture. Each button opens one or more cameras, and
+only those are loaded: the cameras behind the other buttons have no connection
+at all until you tap them.
+
+<img src="docs/images/camera-card.png" alt="Camera Card — two cameras behind one button, the shutter between buttons, the camera controls, and the light theme with motion behind another button. The scenes are drawn." width="440">
+
+**A shutter closes and opens** on the way from one button to the next. Tap the
+chosen button again to close its cameras.
+
+**Two cameras behind one button** share the picture: one large, one in the
+corner. Tap the small one to swap them, without reconnecting.
+
+**The controls stay out of the way** until you tap the button with the arrows:
+pan, tilt, zoom and home, sound, full screen, and your own shortcuts. The
+button on the picture takes a snapshot.
+
+**The dot tells the truth.** It is red while new pictures arrive, turns into a
+spinner when they stop, and the card says "No signal" when none come for 20
+seconds. A button whose camera sees motion pulses in amber.
+
+<details>
+<summary>Configuration, examples & options</summary>
+
+The pictures come from the
+[WebRTC Camera](https://github.com/AlexxIT/WebRTC) integration, which has to be
+installed.
+
+```yaml
+type: custom:m3-camera-card
+groups:
+  - name: Dogs
+    icon: mdi:dog
+    cameras:
+      - camera.dog_yard
+  - name: House
+    icon: mdi:home
+    cameras:
+      - entity: camera.front_yard
+        name: Front yard
+        motion: binary_sensor.front_yard_motion
+        ptz:
+          left: button.front_yard_ptz_left
+          right: button.front_yard_ptz_right
+          up: button.front_yard_ptz_up
+          down: button.front_yard_ptz_down
+          stop: button.front_yard_ptz_stop
+      - entity: camera.back_yard
+        name: Back yard
+```
+
+### From a WebRTC Camera card
+
+A camera takes every option of a WebRTC Camera card, such as `url`, `mode`,
+`media`, `server`, `poster` or `digital_ptz`. Copy what stands in your card into
+an entry under `cameras`. `ptz` and `shortcuts` work as they are, and this card
+draws their buttons itself. `${…}` templates inside `ptz` are not supported.
+
+### Options
+
+| Option | Default | Description |
+|---|---|---|
+| `groups` | – | The buttons, in order |
+| `start` | `first` | `first` loads the first button by itself, `closed` waits for a tap |
+| `aspect_ratio` | `16:9` | Shape of the picture |
+| `fit` | `cover` | `cover` fills the picture, `contain` shows all of it with bars |
+| `accent_color` | blue | Color of the chosen button |
+| `text_color`, `secondary_text_color`, `card_background`, `glass_background`, `radius`, `corners`, `animation` | – | The usual shared appearance options |
+
+**Each button (`groups`)**
+
+| Option | Default | Description |
+|---|---|---|
+| `name` | first camera's name | Shown while the button is chosen |
+| `icon` | `mdi:cctv` | |
+| `cameras` | – | One or more cameras, each as an entity id or with the options below |
+
+**Each camera (`cameras`)**
+
+| Option | Default | Description |
+|---|---|---|
+| `entity` / `url` | – | Camera entity, or a stream name from go2rtc |
+| `name` | entity's name | |
+| `motion` | – | One or more sensors that mark the button while they are `on` |
+| `ptz` | – | `left`, `right`, `up`, `down`, `zoom_in`, `zoom_out`, `home`: a button, script or switch each. `stop` is pressed when you let go. Or the `ptz` block of a WebRTC Camera card |
+| `shortcuts` | – | Extra buttons with `name`, `icon` and `service` (with `service_data`) or `more_info` |
+| `snapshot` | saves the picture | An action to run instead, such as `camera.snapshot` |
+| anything else | – | Goes to the WebRTC Camera card. Cameras start muted unless you set `muted: false` |
+
+</details>
