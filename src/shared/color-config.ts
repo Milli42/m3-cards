@@ -288,6 +288,17 @@ export function tintOn(
   return out;
 }
 
+/**
+ * A plain wash of a colour over the card's surface, as a hex that ink can be
+ * measured against. `tintOn` keeps a light tint vivid instead; this is for a
+ * wide area whose hue moves, where that would be too loud.
+ */
+export function mixOnSurface(host: HTMLElement | undefined, colorCss: string, percent: number): string {
+  const surface = parseColor(surfaceOf(host));
+  const color = parseColor(resolveVarCss(host, colorCss));
+  return surface && color ? toHex(mixColors(color, surface, percent / 100)) : tintBackground(colorCss, undefined, percent);
+}
+
 /** Whether the card is drawn on a light surface. False while that is unknown. */
 export function onLightSurface(host: HTMLElement | undefined): boolean {
   const surface = parseColor(surfaceOf(host));

@@ -1324,6 +1324,9 @@ export type VehicleBlock = "energy" | "alerts" | "chips" | "actions" | "footer";
 
 export type VehicleDrive = "ev" | "fuel" | "hybrid";
 
+/** `truck` draws an electric pickup whose colour follows the charge; `classic` is the bar and wave. */
+export type VehicleLook = "truck" | "classic";
+
 export interface M3VehicleCardConfig extends NotifyConfigBase, DetailModeConfig {
   type: string;
   name?: string;
@@ -1333,11 +1336,15 @@ export interface M3VehicleCardConfig extends NotifyConfigBase, DetailModeConfig 
   image?: string;
   /** Which energy slots the card expects. Default `ev`. */
   drive?: VehicleDrive;
+  /** How an electric vehicle is drawn. Default `truck`; `fuel` and `hybrid` are always classic. */
+  look?: VehicleLook;
   energy?: VehicleEnergyConfig;
   /** A lock entity, or a binary_sensor with device_class lock (on = unlocked). */
   lock?: VehicleSlot;
   /** A device_tracker, person, or a sensor that names the place. */
   location?: VehicleSlot;
+  /** Says the car is on the move: ignition, gear, a binary_sensor, or a speed above 0. */
+  driving?: VehicleSlot;
   /** When the car last reported. Default: the battery or fuel entity's last report. */
   last_updated?: VehicleSlot;
   /** After this many minutes without a report the footer warns. 0/unset = never. */

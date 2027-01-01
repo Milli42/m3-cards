@@ -9,6 +9,7 @@ import type {
   M3VehicleCardConfig,
   StatusRule,
   VehicleActionConfig,
+  VehicleAlertConfig,
   VehicleBlock,
 } from "./types";
 import {
@@ -27,6 +28,7 @@ import {
   VEHICLE_BUTTON_RADIUS_PRESSED,
   VEHICLE_COLOR_NEUTRAL,
   VEHICLE_COLOR_OK,
+  VEHICLE_COLOR_ON,
   VEHICLE_COLOR_WARN,
   VEHICLE_HERO_SIZE,
   VEHICLE_HERO_SIZE_COMPACT,
@@ -34,6 +36,7 @@ import {
   VEHICLE_ICON_TINT,
   VEHICLE_LIMIT_MARK_HEIGHT,
   VEHICLE_LIMIT_MARK_WIDTH,
+  VEHICLE_LOW_BATTERY,
   VEHICLE_MORPH_MS,
   VEHICLE_PILL_HEIGHT,
   VEHICLE_PILL_RADIUS,
@@ -42,6 +45,9 @@ import {
   VEHICLE_PRIMARY_TINT,
   VEHICLE_SECONDARY_RADIUS,
   VEHICLE_SECONDARY_TINT,
+  VEHICLE_TRUCK_BODY_DARK,
+  VEHICLE_TRUCK_BODY_LIGHT,
+  VEHICLE_TRUCK_BUTTON,
   VEHICLE_WAVE_AMPLITUDE,
   VEHICLE_WAVE_AMPLITUDE_LERP,
   VEHICLE_WAVE_GAP,
@@ -62,6 +68,8 @@ import {
   foregroundColor,
   foregroundOn,
   inkOn,
+  mixOnSurface,
+  onLightSurface,
   resolveCommonColors,
   resolveThemeColor,
   tintInk,
@@ -90,6 +98,7 @@ import { TapHold } from "./shared/tap-hold";
 import {
   VEHICLE_DEFAULT_FOLD,
   allMet,
+  conditionsReadable,
   resolveVehicle,
   vehicleEntities,
   vehicleLayout,
@@ -98,6 +107,7 @@ import {
   type ResolvedVehicle,
   type SlotReading,
 } from "./shared/vehicle";
+import { batteryTone, renderTruck, truckStyles } from "./shared/vehicle-truck";
 
 /**
  * One car, whatever drives it and whoever built it.
@@ -114,6 +124,13 @@ import {
  * becomes the card's hero — a large figure over the suite's wave, with the
  * limit marked on the track and what it means in words underneath ("11 kW ·
  * full at 18:40"). The change between the two eases rather than jumps.
+ *
+ * THE TRUCK
+ *
+ * An electric vehicle is drawn as a pickup instead, unless `look: classic`
+ * (shared/vehicle-truck.ts): the charge is the cells in its floor and the
+ * colour of the card. One line under it says what matters most right now, an
+ * alert before anything else, next to the actions as round buttons.
  */
 
 console.info(
@@ -264,6 +281,7 @@ export class M3VehicleCard extends TemplatedCard(LitElement) implements Lovelace
   }
 
   private _shapeOf(v: ResolvedVehicle): string {
+    if (this._truck(v)) return "truck";
     return v.drive === "hybrid" ? `hybrid:${v.mode === "charging"}` : v.mode === "charging" ? "charging" : "parked";
   }
 
@@ -279,6 +297,11 @@ export class M3VehicleCard extends TemplatedCard(LitElement) implements Lovelace
     if (!this._config?.collapsible) return;
     const wanted = readCollapsed(this.hass, this._foldTarget);
     if (wanted !== this._folded) this._folded = wanted;
+  }
+
+  /** Electric, unless the classic look is chosen: the truck carries no tank. */
+  private _truck(v: ResolvedVehicle): boolean {
+    return v.drive === "ev" && this._config?.look !== "classic";
   }
 
   // ---- actions ----------------------------------------------------------------------
@@ -334,7 +357,15 @@ export class M3VehicleCard extends TemplatedCard(LitElement) implements Lovelace
     const now = Date.now();
     const v = resolveVehicle(this.hass, cfg, now);
 
-    const accent = cfg.accent_color ? resolveThemeColor(cfg.accent_color) : VEHICLE_COLOR_OK;
+    const truck = this._truck(v);
+    const level = this._percent(v.battery);
+    const accent = cfg.accent_color
+      ? resolveThemeColor(cfg.accent_color)
+      : !truck
+        ? VEHICLE_COLOR_OK
+        : level === undefined
+          ? VEHICLE_COLOR_NEUTRAL
+          : batteryTone(level);
     const colors = resolveCommonColors(cfg);
     const radius = resolveCornerRadius(cfg.radius ?? DEFAULT_VEHICLE_RADIUS, cfg.corners);
     const animate = shouldAnimate(cfg.animation);
@@ -343,11 +374,20 @@ export class M3VehicleCard extends TemplatedCard(LitElement) implements Lovelace
     // whether folding would take anything — a chevron over nothing looks broken.
     this._waveGeom = undefined;
     const layout = vehicleLayout(cfg.layout);
-    const bodies = new Map<VehicleBlock, unknown>(
-      layout.map((block) => [block, this._renderBlock(block, v, accent, now)] as [VehicleBlock, unknown]),
-    );
     const collapse = cfg.collapse_blocks ?? [...VEHICLE_DEFAULT_FOLD];
     const pinned: VehicleBlock[] = ["alerts"];
+    // On the truck the first alert speaks from the line beside the buttons. With
+    // that line folded away or left out of the layout, it is a row like the rest.
+    const line = layout.includes("actions") && !(cfg.collapsible && this._folded && foldHides("actions", true, collapse, pinned));
+    const bodies = new Map<VehicleBlock, unknown>(
+      layout.map(
+        (block) =>
+          [block, truck ? this._renderTruckBlock(block, v, accent, now, line) : this._renderBlock(block, v, accent, now)] as [
+            VehicleBlock,
+            unknown,
+          ],
+      ),
+    );
     const foldable =
       !!cfg.collapsible &&
       layout.some((b) => bodies.get(b) !== nothing && foldHides(b, true, collapse, pinned));
@@ -359,6 +399,7 @@ export class M3VehicleCard extends TemplatedCard(LitElement) implements Lovelace
       "m3v-accent": accent,
       "m3v-fill": fillColor(this, accent),
       "m3v-warn": VEHICLE_COLOR_WARN,
+      "m3v-truck": truck ? (onLightSurface(this) ? VEHICLE_TRUCK_BODY_LIGHT : VEHICLE_TRUCK_BODY_DARK) : undefined,
       "m3v-warn-fill": fillColor(this, VEHICLE_COLOR_WARN),
       // The figure and the charge line are the accent as text on the card.
       "m3v-ink": foregroundColor(this, accent, 3),
@@ -372,10 +413,10 @@ export class M3VehicleCard extends TemplatedCard(LitElement) implements Lovelace
     return html`
       <ha-card style=${`${vars} border-radius: ${radius};`}>
         <div
-          class="card-inner ${glassCardClass(cfg.glass_background)} ${animate ? "" : "no-animations"}"
+          class="card-inner ${truck ? "truck-look" : ""} ${glassCardClass(cfg.glass_background)} ${animate ? "" : "no-animations"}"
           style=${`border-radius: ${radius};${colors.cardBackgroundCss ? ` background: ${colors.cardBackgroundCss};` : ""}`}
         >
-          ${this._renderHeader(v, foldable, folded, now)}
+          ${truck ? this._renderTruckHeader(v, foldable, folded, now) : this._renderHeader(v, foldable, folded, now)}
           ${layout.map((block) => (foldHides(block, folded, collapse, pinned) ? nothing : bodies.get(block)))}
         </div>
       </ha-card>
@@ -387,7 +428,7 @@ export class M3VehicleCard extends TemplatedCard(LitElement) implements Lovelace
       case "energy":
         return this._renderEnergy(v);
       case "alerts":
-        return this._renderAlerts(v, now);
+        return this._renderAlerts(this._activeAlerts(v, now));
       case "chips":
         return this._renderChips(accent);
       case "actions":
@@ -406,11 +447,12 @@ export class M3VehicleCard extends TemplatedCard(LitElement) implements Lovelace
     // The state word only when something says it: "parked" needs a charging
     // or plug sensor that reads "no", or it is a guess about a car that may
     // be on the motorway. Without one the place speaks alone.
-    const knows = v.charging !== undefined || v.plugged !== undefined;
+    const knows = v.charging !== undefined || v.plugged !== undefined || v.driving !== undefined;
     if (!v.unmapped) {
       if (v.mode === "unknown") parts.push(this._t("vehicle_unknown"));
       else if (knows) {
-        parts.push(this._t(v.mode === "charging" ? "vehicle_charging" : v.mode === "plugged" ? "vehicle_plugged" : "vehicle_parked"));
+        const word = { charging: "vehicle_charging", plugged: "vehicle_plugged", driving: "vehicle_driving", parked: "vehicle_parked" } as const;
+        parts.push(this._t(word[v.mode]));
       }
     }
     const place = v.place;
@@ -419,8 +461,9 @@ export class M3VehicleCard extends TemplatedCard(LitElement) implements Lovelace
         place.kind === "home" ? this._t("vehicle_home") : place.kind === "away" ? this._t("vehicle_away") : place.name,
       );
       // How long it has stood there — not while charging, where the time that
-      // matters is when it will be full.
-      if (v.mode !== "charging" && v.placeSince !== undefined && now - v.placeSince >= 60_000) {
+      // matters is when it will be full, nor where the truck's line says it.
+      const said = v.mode === "charging" || (v.mode === "driving" && this._truck(v));
+      if (!said && v.placeSince !== undefined && now - v.placeSince >= 60_000) {
         parts.push(this._t("vehicle_since").replace("{t}", formatHeldFor(v.placeSince, now, this._language)));
       }
     }
@@ -445,21 +488,27 @@ export class M3VehicleCard extends TemplatedCard(LitElement) implements Lovelace
     });
   }
 
+  private _lockText(lock: LockState): string {
+    switch (lock) {
+      case "locked":
+        return this._t("vehicle_locked");
+      case "unlocked":
+        return this._t("vehicle_unlocked");
+      case "jammed":
+        return this._t("vehicle_jammed");
+      case "moving":
+        return this._t("vehicle_lock_moving");
+      default:
+        return "–";
+    }
+  }
+
   /** "Locked" in green, "Open" in amber, a dash in grey; the fold when the card folds. */
   private _renderLockPill(lock: LockState, name: string, foldable: boolean, folded: boolean) {
     const color = lock === "locked" ? VEHICLE_COLOR_OK : lock === "unlocked" || lock === "jammed" ? VEHICLE_COLOR_WARN : VEHICLE_COLOR_NEUTRAL;
     const tint = tintOn(this, color, undefined, VEHICLE_PILL_TINT);
     const style = `--m3v-pill: ${tint}; --m3v-pill-ink: ${tintInk(this, color, undefined, VEHICLE_PILL_TINT)};`;
-    const text =
-      lock === "locked"
-        ? this._t("vehicle_locked")
-        : lock === "unlocked"
-          ? this._t("vehicle_unlocked")
-          : lock === "jammed"
-            ? this._t("vehicle_jammed")
-            : lock === "moving"
-              ? this._t("vehicle_lock_moving")
-              : "–";
+    const text = this._lockText(lock);
     const body = html`<ha-icon icon=${LOCK_ICONS[lock]}></ha-icon><span>${text}</span>`;
     if (!foldable) {
       return html`<span class="lock-pill" style=${style} role="status" aria-label=${`${this._t("vehicle_lock_label")}: ${text}`}
@@ -667,10 +716,11 @@ export class M3VehicleCard extends TemplatedCard(LitElement) implements Lovelace
 
   // ---- alerts, chips, actions, footer -------------------------------------------------
 
-  private _renderAlerts(v: ResolvedVehicle, now: number) {
-    const active = (this._config?.alerts ?? []).filter(
-      (a) => a.text && allMet(this.hass, a.when, v.primaryEntity, now),
-    );
+  private _activeAlerts(v: ResolvedVehicle, now: number): VehicleAlertConfig[] {
+    return (this._config?.alerts ?? []).filter((a) => a.text && allMet(this.hass, a.when, v.primaryEntity, now));
+  }
+
+  private _renderAlerts(active: VehicleAlertConfig[]) {
     if (active.length === 0) return nothing;
     return html`<div class="alerts">
       ${active.map((a) => {
@@ -711,6 +761,32 @@ export class M3VehicleCard extends TemplatedCard(LitElement) implements Lovelace
     return rendered === nothing ? nothing : html`<div class="chips">${rendered}</div>`;
   }
 
+  private _renderActionButton(a: VehicleActionConfig, key: string, kind: "primary" | "secondary" | "round") {
+    const isPrimary = kind === "primary";
+    const g = this._gesture(key, a);
+    const st = a.entity ? this.hass?.states[a.entity] : undefined;
+    // Only something that switches reads as pressed. A tracker is "home",
+    // which is not off, and a location button is not a switch.
+    const switchy = a.tap_action?.action === "toggle" || SWITCH_DOMAINS.has((a.entity ?? "").split(".")[0]);
+    const on = !!st && switchy && isOnState(st.state);
+    const label = a.name ?? (st?.attributes?.friendly_name as string | undefined) ?? a.icon ?? "";
+    return html`<button
+      class="${kind} ${on ? "on" : ""}"
+      aria-label=${label}
+      title=${isPrimary ? nothing : label}
+      aria-pressed=${st && (a.tap_action?.action === "toggle") ? String(on) : nothing}
+      @pointerdown=${g.down}
+      @pointermove=${g.move}
+      @pointerup=${g.up}
+      @pointercancel=${g.up}
+      @click=${g.click}
+      @keydown=${activateOnKey(() => this._run(a.tap_action, a.entity))}
+    >
+      ${a.icon ? html`<ha-icon icon=${a.icon}></ha-icon>` : nothing}
+      ${isPrimary && a.name ? html`<span>${a.name}</span>` : nothing}
+    </button>`;
+  }
+
   private _renderActions(v: ResolvedVehicle, accent: string, now: number) {
     const { primary, rest } = visibleActions(this.hass, this._config?.actions, v.primaryEntity, now);
     if (!primary && rest.length === 0) return nothing;
@@ -718,32 +794,9 @@ export class M3VehicleCard extends TemplatedCard(LitElement) implements Lovelace
     const keyOf = (a: VehicleActionConfig) => String(all.indexOf(a));
     const tint = tintOn(this, accent, undefined, VEHICLE_PRIMARY_TINT);
     const vars = `--m3v-primary: ${tint}; --m3v-primary-ink: ${tintInk(this, accent, undefined, VEHICLE_PRIMARY_TINT)}; --m3v-on: ${accent}; --m3v-on-ink: ${inkOn(accent, this)}; --m3v-soft: ${tintOn(this, accent, undefined, VEHICLE_PILL_TINT)}; --m3v-soft-ink: ${tintInk(this, accent, undefined, VEHICLE_PILL_TINT)};`;
-    const button = (a: VehicleActionConfig, isPrimary: boolean) => {
-      const g = this._gesture(keyOf(a), a);
-      const st = a.entity ? this.hass?.states[a.entity] : undefined;
-      // Only something that switches reads as pressed. A tracker is "home",
-      // which is not off, and a location button is not a switch.
-      const switchy = a.tap_action?.action === "toggle" || SWITCH_DOMAINS.has((a.entity ?? "").split(".")[0]);
-      const on = !!st && switchy && isOnState(st.state);
-      const label = a.name ?? (st?.attributes?.friendly_name as string | undefined) ?? a.icon ?? "";
-      return html`<button
-        class="${isPrimary ? "primary" : "secondary"} ${on ? "on" : ""}"
-        aria-label=${label}
-        title=${isPrimary ? nothing : label}
-        aria-pressed=${st && (a.tap_action?.action === "toggle") ? String(on) : nothing}
-        @pointerdown=${g.down}
-        @pointermove=${g.move}
-        @pointerup=${g.up}
-        @pointercancel=${g.up}
-        @click=${g.click}
-        @keydown=${activateOnKey(() => this._run(a.tap_action, a.entity))}
-      >
-        ${a.icon ? html`<ha-icon icon=${a.icon}></ha-icon>` : nothing}
-        ${isPrimary && a.name ? html`<span>${a.name}</span>` : nothing}
-      </button>`;
-    };
     return html`<div class="actions" style=${vars}>
-      ${primary ? button(primary, true) : nothing} ${rest.map((a) => button(a, false))}
+      ${primary ? this._renderActionButton(primary, keyOf(primary), "primary") : nothing}
+      ${rest.map((a) => this._renderActionButton(a, keyOf(a), "secondary"))}
     </div>`;
   }
 
@@ -761,12 +814,183 @@ export class M3VehicleCard extends TemplatedCard(LitElement) implements Lovelace
     </div>`;
   }
 
+  // ---- the truck look -----------------------------------------------------------------
+
+  private _renderTruckHeader(v: ResolvedVehicle, foldable: boolean, folded: boolean, now: number) {
+    const cfg = this._config!;
+    const name = cfg.name ?? this._t("vehicle_default_name");
+    const open = () => this._run(cfg.tap_action, v.primaryEntity);
+    return html`<div class="truck-header">
+      <div class="truck-title" role="button" tabindex="0" aria-label=${name} @click=${open} @keydown=${activateOnKey(open)}>
+        <div class="truck-name">${name}</div>
+        <div class="truck-subtitle">${this._subtitle(v, now)}</div>
+      </div>
+      ${v.lock ? this._renderLockButton(v.lock, v.lockEntity, name) : nothing}
+      ${foldable
+        ? renderFoldArrow({ folded, accent: "var(--m3v-accent)", host: this, label: name, onToggle: this._toggleFold })
+        : nothing}
+    </div>`;
+  }
+
+  /** Locks on a tap. Unlocking asks first: a stray touch must not open the car. */
+  private _renderLockButton(lock: LockState, entityId: string | undefined, name: string) {
+    const safe = lock === "locked" || lock === "moving" || lock === "unknown";
+    const style = safe
+      ? nothing
+      : `background: ${tintOn(this, VEHICLE_COLOR_WARN, undefined, VEHICLE_PRIMARY_TINT)}; color: ${tintInk(this, VEHICLE_COLOR_WARN, undefined, VEHICLE_PRIMARY_TINT)};`;
+    const label = `${this._t("vehicle_lock_label")}: ${this._lockText(lock)}`;
+    const icon = html`<ha-icon icon=${LOCK_ICONS[lock]}></ha-icon>`;
+    if (!entityId?.startsWith("lock.") || lock === "unknown") {
+      return html`<span class="round ${safe ? "" : "on"}" style=${style} role="status" aria-label=${label}>${icon}</span>`;
+    }
+    const unlock = lock === "locked";
+    return html`<button
+      class="round ${safe ? "" : "on"}"
+      style=${style}
+      aria-label=${`${label}. ${this._t(unlock ? "vehicle_unlock" : "vehicle_lock")}`}
+      ?disabled=${lock === "moving"}
+      @click=${() =>
+        this._run(
+          {
+            action: "perform-action",
+            perform_action: unlock ? "lock.unlock" : "lock.lock",
+            target: { entity_id: entityId },
+            ...(unlock ? { confirmation: { text: this._t("vehicle_unlock_confirm").replace("{name}", name) } } : {}),
+          },
+          entityId,
+        )}
+    >
+      ${icon}
+    </button>`;
+  }
+
+  private _renderTruckBlock(block: VehicleBlock, v: ResolvedVehicle, accent: string, now: number, line: boolean): unknown {
+    switch (block) {
+      case "energy":
+        return this._renderScene(v);
+      case "alerts":
+        return this._renderAlerts(this._activeAlerts(v, now).slice(line ? 1 : 0));
+      case "chips":
+        return this._renderChips(accent);
+      case "actions":
+        return this._renderTruckLine(v, accent, now);
+      case "footer":
+        // The line already says when the car last reported; a layout of its own
+        // can still ask for the footer.
+        return this._config?.layout || (v.stale && !line) ? this._renderFooter(v, now) : nothing;
+      default:
+        return nothing;
+    }
+  }
+
+  private _renderScene(v: ResolvedVehicle) {
+    const plugged = v.mode === "charging" || v.mode === "plugged";
+    const label = [
+      `${this._t("vehicle_battery")} ${v.battery?.ok ? `${this._num(v.battery.num ?? 0)} %` : "–"}`,
+      v.range ? `${this._t("vehicle_range")} ${this._value(v.range)}` : "",
+    ];
+    return html`<button
+      class="scene ${v.mode}"
+      aria-label=${label.filter(Boolean).join(", ")}
+      @click=${() => this._run(this._config?.tap_action, v.primaryEntity)}
+    >
+      <span class="scene-glow"></span>
+      ${renderTruck(this._percent(v.battery), plugged)}
+      <span class="scene-text">
+        ${this._renderFigure(v.battery, true)}
+        ${v.range ? html`<span class="scene-range">${this._value(v.range)}</span>` : nothing}
+      </span>
+    </button>`;
+  }
+
+  /** The one thing worth saying now, when no alert has the floor. */
+  private _truckStatus(v: ResolvedVehicle, now: number): { icon: string; text: string; warn?: boolean } | undefined {
+    if (v.unmapped) return { icon: "mdi:battery-unknown", text: this._t("vehicle_unmapped") };
+    const reported = v.reportedAt !== undefined ? formatHeldFor(v.reportedAt, now, this._language) : undefined;
+    if (v.stale && reported) {
+      return { icon: "mdi:clock-alert-outline", text: this._t("vehicle_stale").replace("{t}", reported), warn: true };
+    }
+    const limit = this._percent(v.limit);
+    if (v.mode === "charging") {
+      const parts: string[] = [];
+      if (v.powerKw !== undefined) parts.push(`${this._num(v.powerKw, 1)} kW`);
+      if (v.end) {
+        const left = this._t("vehicle_time_to")
+          .replace("{t}", formatHeldFor(now, v.end.at, this._language))
+          .replace("{n}", this._num(limit ?? 100));
+        parts.push(v.end.estimated ? `≈ ${left}` : left);
+      } else if (limit !== undefined) parts.push(this._t("vehicle_limit").replace("{n}", this._num(limit)));
+      return { icon: "mdi:lightning-bolt", text: parts.join(" · ") || this._t("vehicle_charging") };
+    }
+    const level = this._percent(v.battery);
+    if (level === undefined) return { icon: "mdi:help-circle-outline", text: this._t("vehicle_unknown") };
+    if (v.mode !== "plugged" && level <= VEHICLE_LOW_BATTERY) {
+      return { icon: "mdi:battery-alert-variant-outline", text: this._t("vehicle_low") };
+    }
+    if (v.mode === "driving") {
+      if (v.place?.kind === "away" && v.placeSince !== undefined && now - v.placeSince >= 60_000) {
+        const since = formatHeldFor(v.placeSince, now, this._language);
+        return { icon: "mdi:road-variant", text: this._t("vehicle_on_road").replace("{t}", since) };
+      }
+    } else if (v.mode === "plugged" && limit !== undefined) {
+      return { icon: "mdi:power-plug", text: this._t("vehicle_limit").replace("{n}", this._num(limit)) };
+    } else if (v.mode === "parked" && conditionsReadable(this.hass, this._config?.alerts, v.primaryEntity)) {
+      return { icon: "mdi:check-circle-outline", text: this._t("vehicle_all_good") };
+    }
+    if (v.reportedAt === undefined || !reported) return undefined;
+    return {
+      icon: "mdi:update",
+      text: now - v.reportedAt < 60_000 ? this._t("vehicle_updated_now") : this._t("vehicle_updated").replace("{t}", reported),
+    };
+  }
+
+  /** The line under the truck: an alert or the status, then the actions as round buttons. */
+  private _renderTruckLine(v: ResolvedVehicle, accent: string, now: number) {
+    const alert = this._activeAlerts(v, now)[0];
+    const status = alert
+      ? {
+          icon: alert.icon ?? (alert.severity === "info" ? "mdi:information-outline" : "mdi:alert"),
+          text: alert.text,
+          warn: alert.severity !== "info",
+        }
+      : this._truckStatus(v, now);
+    const color = status?.warn ? VEHICLE_COLOR_WARN : accent;
+    const location = this._config?.location;
+    const place = typeof location === "string" ? location : location?.entity;
+    // With no actions set, the place the car reports is still worth a button.
+    const actions = this._config?.actions ?? (place ? [{ icon: "mdi:map-marker", entity: place }] : []);
+    const { primary, rest } = visibleActions(this.hass, actions, v.primaryEntity, now);
+    const buttons = primary ? [primary, ...rest] : rest;
+    if (!status && buttons.length === 0) return nothing;
+    // A wash, not the suite's full-strength light tint: the colour runs through
+    // lime and yellow here, which as a wide pill on white would shout.
+    const line = mixOnSurface(this, color, VEHICLE_PILL_TINT);
+    const vars = `--m3v-line: ${line}; --m3v-line-ink: ${foregroundOn(color, line, 3, this)}; --m3v-soft: ${tintOn(this, VEHICLE_COLOR_ON, undefined, VEHICLE_PRIMARY_TINT)}; --m3v-soft-ink: ${tintInk(this, VEHICLE_COLOR_ON, undefined, VEHICLE_PRIMARY_TINT)};`;
+    return html`<div class="truck-line-row" style=${vars}>
+      ${status
+        ? html`<div class="status ${alert?.action ? "has-action" : ""}" role=${status.warn ? "alert" : "status"}>
+            <ha-icon class=${v.mode === "charging" && !alert ? "pulse" : ""} icon=${status.icon}></ha-icon>
+            <span>${status.text}</span>
+            ${alert?.action
+              ? html`<button class="status-action" @click=${() => this._run(alert.action!.tap_action, alert.action!.entity)}>
+                  ${alert.action.name}
+                </button>`
+              : nothing}
+          </div>`
+        : nothing}
+      ${buttons.length
+        ? html`<div class="rounds">${buttons.map((a) => this._renderActionButton(a, String(actions.indexOf(a)), "round"))}</div>`
+        : nothing}
+    </div>`;
+  }
+
   static styles = [
     glassCardStyles,
     cardHeaderStyles,
     foldArrowStyles,
     pillChevronStyles,
     infoChipStyles,
+    truckStyles,
     css`
       .card-inner {
         display: flex;
@@ -1168,6 +1392,183 @@ export class M3VehicleCard extends TemplatedCard(LitElement) implements Lovelace
         color: var(--m3v-warn-ink);
         font-weight: 600;
         --mdc-icon-size: 15px;
+      }
+
+      /* ---- the truck look ---- */
+
+      .truck-look {
+        gap: 8px;
+      }
+
+      .truck-header {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        height: 40px;
+        margin-bottom: -8px;
+        padding-left: 6px;
+      }
+
+      .truck-title {
+        flex: 1;
+        min-width: 0;
+        cursor: pointer;
+      }
+
+      .truck-title:focus-visible {
+        outline: 2px solid var(--m3v-accent);
+        outline-offset: 2px;
+        border-radius: 8px;
+      }
+
+      .truck-name,
+      .truck-subtitle {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .truck-name {
+        font-size: 16px;
+        line-height: 20px;
+        font-weight: 700;
+        color: var(--m3p-text);
+      }
+
+      .truck-subtitle {
+        font-size: 13px;
+        line-height: 17px;
+        color: var(--m3p-secondary-text, var(--secondary-text-color));
+      }
+
+      .rounds {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+
+      .truck-line-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+
+      .status {
+        position: relative;
+        flex: 1 1 150px;
+        min-width: 0;
+        height: ${unsafeCSS(VEHICLE_TRUCK_BUTTON)}px;
+        box-sizing: border-box;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 0 14px;
+        border-radius: ${unsafeCSS(VEHICLE_TRUCK_BUTTON / 2)}px;
+        background: var(--m3v-line);
+        color: var(--m3v-line-ink);
+        font-size: 13.5px;
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+        transition: background 0.4s;
+        --mdc-icon-size: 18px;
+      }
+
+      .status.has-action {
+        padding-right: 6px;
+      }
+
+      .status ha-icon {
+        flex-shrink: 0;
+      }
+
+      .status span {
+        flex: 1;
+        min-width: 0;
+        color: var(--m3p-text);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .status-action {
+        flex-shrink: 0;
+        height: ${unsafeCSS(VEHICLE_ALERT_ACTION_HEIGHT)}px;
+        padding: 0 12px;
+        border: none;
+        border-radius: ${unsafeCSS(VEHICLE_ALERT_ACTION_HEIGHT / 2)}px;
+        background: color-mix(in srgb, var(--m3v-line-ink) 20%, transparent);
+        color: inherit;
+        font: inherit;
+        font-weight: 700;
+        cursor: pointer;
+      }
+
+      .round {
+        flex: 0 0 ${unsafeCSS(VEHICLE_TRUCK_BUTTON)}px;
+        width: ${unsafeCSS(VEHICLE_TRUCK_BUTTON)}px;
+        height: ${unsafeCSS(VEHICLE_TRUCK_BUTTON)}px;
+        padding: 0;
+        border: none;
+        border-radius: ${unsafeCSS(VEHICLE_TRUCK_BUTTON / 2)}px;
+        display: grid;
+        place-items: center;
+        background: color-mix(in srgb, var(--m3p-text, currentColor) ${unsafeCSS(VEHICLE_SECONDARY_TINT)}%, transparent);
+        color: var(--m3p-text);
+        touch-action: manipulation;
+        --mdc-icon-size: 20px;
+        transition:
+          border-radius 0.35s ${unsafeCSS(STANDARD_EASING)},
+          background 0.3s,
+          color 0.3s;
+      }
+
+      button.round {
+        cursor: pointer;
+      }
+
+      .round.on {
+        border-radius: 14px;
+        background: var(--m3v-soft);
+        color: var(--m3v-soft-ink);
+      }
+
+      button.round:active {
+        border-radius: 12px;
+      }
+
+      .round:focus-visible,
+      .status-action:focus-visible {
+        outline: 2px solid var(--m3v-accent);
+        outline-offset: 2px;
+      }
+
+      .round.on ha-icon[icon^="mdi:fan"] {
+        animation: m3v-spin 1.6s linear infinite;
+      }
+
+      .pulse {
+        animation: m3v-pulse 1.4s ease-in-out infinite;
+      }
+
+      @keyframes m3v-pulse {
+        50% {
+          opacity: 0.35;
+          transform: scale(0.86);
+        }
+      }
+
+      .no-animations.truck-look *,
+      .no-animations.truck-look *::after {
+        animation: none !important;
+        transition: none !important;
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .truck-look *,
+        .truck-look *::after {
+          animation: none !important;
+          transition: none !important;
+        }
       }
     `,
   ];

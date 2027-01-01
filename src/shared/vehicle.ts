@@ -3,6 +3,7 @@ import type {
   HomeAssistant,
   M3VehicleCardConfig,
   VehicleActionConfig,
+  VehicleAlertConfig,
   VehicleBlock,
   VehicleChargingSlotConfig,
   VehicleCondition,
@@ -298,13 +299,51 @@ export function allMet(
   return list.every((c) => conditionMet(hass, c, fallbackEntity, now));
 }
 
+/**
+ * Whether there are warnings to check and every entity behind them answers.
+ * Only then may "nothing is wrong" be said out loud: a door sensor that is
+ * unavailable does not say that the door is closed.
+ */
+export function conditionsReadable(
+  hass: HomeAssistant | undefined,
+  alerts: VehicleAlertConfig[] | undefined,
+  fallbackEntity: string | undefined,
+): boolean {
+  const warnings = (alerts ?? []).filter((a) => a.text && a.severity !== "info");
+  if (warnings.length === 0) return false;
+  return warnings.every((a) =>
+    (Array.isArray(a.when) ? a.when : [a.when]).every((c) => {
+      if (c.template !== undefined && isTemplate(c.template)) return false;
+      const id = c.entity ?? (c.template !== undefined ? undefined : fallbackEntity);
+      if (!id) return c.template !== undefined;
+      const state = hass?.states[id]?.state;
+      return state !== undefined && !MISSING.has(state.toLowerCase());
+    }),
+  );
+}
+
 export function conditionEntities(when: VehicleCondition | VehicleCondition[] | undefined): string[] {
   if (!when) return [];
   return (Array.isArray(when) ? when : [when]).flatMap((c) => (c.entity ? [c.entity] : []));
 }
 
+/** States that say the car is on the move: ignition on, or a gear that is not Park. */
+const DRIVING_LIKE = new Set([
+  "on", "true", "yes", "run", "running", "start", "started", "drive", "driving", "moving", "in_motion", "reverse", "d", "r",
+]);
+
+/**
+ * Whether the car is on the move, from an ignition, a gear, a binary_sensor or
+ * a speed. Undefined when the slot is unmapped or unreadable.
+ */
+export function isDriving(reading: SlotReading | undefined): boolean | undefined {
+  if (!reading?.ok || reading.raw === undefined) return undefined;
+  if (reading.num !== undefined) return reading.num > 0;
+  return DRIVING_LIKE.has(reading.raw.toLowerCase().replace(/\s+/g, "_"));
+}
+
 /** The car's state, for the subtitle and the energy block's shape. */
-export type VehicleMode = "charging" | "plugged" | "parked" | "unknown";
+export type VehicleMode = "charging" | "plugged" | "driving" | "parked" | "unknown";
 
 /** Everything the card draws, read once per render. */
 export interface ResolvedVehicle {
@@ -315,6 +354,7 @@ export interface ResolvedVehicle {
   fuelRange?: SlotReading;
   charging?: boolean;
   plugged?: boolean;
+  driving?: boolean;
   power?: SlotReading;
   powerKw?: number;
   limit?: SlotReading;
@@ -369,9 +409,10 @@ export function resolveVehicle(
   const reportedAt = updatedSlot ? lastReport(updatedSlot, true) : lastReport(primary, false);
   const staleAfter = config.stale_after_minutes ?? 0;
   const stale = staleAfter > 0 && reportedAt !== undefined && now - reportedAt > staleAfter * 60_000;
+  const driving = isDriving(readSlot(hass, config.driving));
   const anyReading = primary?.ok;
   const mode: VehicleMode =
-    charging === true ? "charging" : plugged === true ? "plugged" : anyReading || charging === false ? "parked" : "unknown";
+    charging === true ? "charging" : plugged === true ? "plugged" : driving === true ? "driving" : anyReading || charging === false ? "parked" : "unknown";
   return {
     drive,
     battery,
@@ -380,6 +421,7 @@ export function resolveVehicle(
     fuelRange: fueled ? readSlot(hass, e.fuel_range) : undefined,
     charging,
     plugged,
+    driving,
     power,
     powerKw: kw,
     limit,
@@ -412,6 +454,7 @@ export function vehicleEntities(config: M3VehicleCardConfig | undefined): (strin
     slotEntity(e.fuel_range),
     slotEntity(config.lock),
     slotEntity(config.location),
+    slotEntity(config.driving),
     slotEntity(config.last_updated),
     config.collapse_state_entity,
     ...(config.chips ?? []).map((c) => ("entity" in c ? c.entity : undefined)),

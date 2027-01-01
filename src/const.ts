@@ -2724,6 +2724,14 @@ export const VEHICLE_ALERT_RADIUS = 18;
 export const VEHICLE_ALERT_TINT = 14;
 export const VEHICLE_ALERT_MIN_HEIGHT = 48;
 export const VEHICLE_ALERT_ACTION_HEIGHT = 32;
+/** The truck look: its paint on a dark and on a light card, and its round buttons. */
+export const VEHICLE_TRUCK_BODY_DARK = "#3b4048";
+export const VEHICLE_TRUCK_BODY_LIGHT = "#59616c";
+export const VEHICLE_TRUCK_BUTTON = 44;
+/** A button whose entity is on, such as the climate. */
+export const VEHICLE_COLOR_ON = PALETTE.cool;
+/** At or below this charge, unplugged, the truck asks for the cable. */
+export const VEHICLE_LOW_BATTERY = 20;
 /** How long the charging ↔ parked change takes; the fold's duration. */
 export const VEHICLE_MORPH_MS = 320;
 

@@ -8,6 +8,13 @@ Versionierung folgt [SemVer](https://semver.org/lang/de/).
 
 ### Changed
 
+- **Vehicle** has a new look for electric vehicles: a pickup with its battery
+  in the floor, in a color that follows the charge from red through yellow and
+  green to teal. Current runs along the cable while it charges and the wheels
+  turn while it drives. Alerts, charging time and actions share one line, and
+  the lock is a button that asks before it unlocks. The card is shorter than
+  before while charging. Set `look: classic` for the old look; `fuel` and
+  `hybrid` keep it.
 - **Lights, Blinds and Switches Overview** share a new, more
   compact look made for phones. The header is one line with a rolling count,
   and tiles fill up to what they stand for: a wave at the room's brightness,
@@ -29,6 +36,7 @@ Versionierung folgt [SemVer](https://semver.org/lang/de/).
 - **Lights Overview** can turn on only selected lights when you tap a room, and
   still turn the whole room off. Pick them under Switching in the editor, or
   set `toggle_on_entities`. Rooms with none selected work as before.
+- **Vehicle** has a `driving` slot for an ignition, gear or speed entity.
 - **Top Consumers** adds an opt-in Live period with a segmented power gauge,
   a current device ranking, and an optional whole-home power reading.
 

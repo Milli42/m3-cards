@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
-import type { HomeAssistant, M3VehicleCardConfig } from "../types";
+import type { HomeAssistant, M3VehicleCardConfig, VehicleAlertConfig } from "../types";
 import {
   allMet,
   chargeEnd,
   conditionMet,
+  conditionsReadable,
   isCharging,
+  isDriving,
   lockState,
   readSlot,
   resolveVehicle,
@@ -294,5 +296,41 @@ describe("actions and layout", () => {
     for (const id of ["sensor.soc", "sensor.cs", "lock.car", "sensor.tyres", "binary_sensor.window", "lock.car2", "climate.car", "binary_sensor.plug"]) {
       expect(ids).toContain(id);
     }
+  });
+});
+
+describe("driving", () => {
+  const read = (state: string) => isDriving(readSlot(hassWith({ "sensor.x": [state] }), "sensor.x"));
+
+  it("reads an ignition, a gear and a speed", () => {
+    for (const on of ["ON", "Run", "Drive", "in motion", "34"]) expect(read(on)).toBe(true);
+    for (const off of ["OFF", "Park", "0"]) expect(read(off)).toBe(false);
+  });
+
+  it("does not guess from a sensor that is silent", () => {
+    expect(read("unavailable")).toBeUndefined();
+    expect(isDriving(undefined)).toBeUndefined();
+  });
+
+  it("is the mode only while nothing is plugged in, and is watched", () => {
+    const hass = hassWith({ "sensor.soc": ["50"], "sensor.ign": ["ON"], "binary_sensor.plug": ["on"] });
+    const c = card({ energy: { battery: "sensor.soc" }, driving: "sensor.ign" });
+    expect(resolveVehicle(hass, c, NOW).mode).toBe("driving");
+    expect(resolveVehicle(hass, card({ ...c, energy: { battery: "sensor.soc", plugged: "binary_sensor.plug" } }), NOW).mode).toBe("plugged");
+    expect(vehicleEntities(c)).toContain("sensor.ign");
+  });
+});
+
+describe("conditionsReadable", () => {
+  const hass = hassWith({ "binary_sensor.door": ["off"], "binary_sensor.gone": ["unavailable"], "sensor.soc": ["50"] });
+  const alert = (when: VehicleAlertConfig["when"], severity?: "info"): VehicleAlertConfig => ({ when, text: "x", severity });
+
+  it("needs a warning to check and an answer from each entity", () => {
+    expect(conditionsReadable(hass, undefined, "sensor.soc")).toBe(false);
+    expect(conditionsReadable(hass, [alert({ entity: "binary_sensor.door" }, "info")], "sensor.soc")).toBe(false);
+    expect(conditionsReadable(hass, [alert({ entity: "binary_sensor.door" }), alert({ below: 20 })], "sensor.soc")).toBe(true);
+    expect(conditionsReadable(hass, [alert([{ entity: "binary_sensor.door" }, { entity: "binary_sensor.gone" }])], "sensor.soc")).toBe(false);
+    expect(conditionsReadable(hass, [alert({ template: "{{ true }}" })], "sensor.soc")).toBe(false);
+    expect(conditionsReadable(hass, [alert({ template: "False" })], "sensor.soc")).toBe(true);
   });
 });
