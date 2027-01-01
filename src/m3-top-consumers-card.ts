@@ -56,7 +56,8 @@ import { formatNumber } from "./shared/formatting";
 import { discoveryChangeMatters } from "./shared/should-update";
 import { TemplatedCard } from "./shared/templated-card";
 import { openEntityDetail } from "./shared/entity-detail";
-import { liveConsumers } from "./shared/live-consumers";
+import { liveConsumers, type ConsumerTotals } from "./shared/live-consumers";
+import { energySensor, periodUsage, usageCurrency, usagePeriods, type PeriodUsage, type UsagePeriod } from "./shared/period-usage";
 import { displayUnit } from "./shared/energy-flow-units";
 import { guessDeviceIcon } from "./shared/device-icons";
 import {
@@ -64,6 +65,7 @@ import {
   mosaicStyles,
   mosaicTileSize,
   powerTone,
+  shareTone,
   sheenSeconds,
   steadyReadings,
   tileShowsName,
@@ -94,6 +96,17 @@ interface ConsumerRow {
 /** Keys of the two mosaic tiles that stand for no single device. */
 const UNTRACKED = "#untracked";
 const REST = "#rest";
+
+type MosaicTab = "live" | UsagePeriod;
+
+/** What the mosaic shows: power right now, or what a period used. */
+interface MosaicView {
+  tab: MosaicTab;
+  /** In W for the live tab, in Wh for the others. */
+  readings: ConsumerTotals;
+  usage?: PeriodUsage;
+  currency: string;
+}
 
 interface HistoricalConsumption {
   key: string;
@@ -154,6 +167,9 @@ export class M3TopConsumersCard extends TemplatedCard(LitElement) implements Lov
   /** The tile whose share the header shows. */
   @state() private _selected?: string;
   private _selectTimer?: number;
+  @state() private _tab: MosaicTab = "live";
+  /** The tab and the readings the tiles are laid out by. */
+  private _steadyTab: MosaicTab = "live";
   private _steady: Map<string, number> = new Map();
   private _mosaicEl?: Element;
   private _mosaicObserver?: ResizeObserver;
@@ -349,7 +365,7 @@ export class M3TopConsumersCard extends TemplatedCard(LitElement) implements Lov
     return Array.from(this._currentHistory?.consumption.keys() ?? []).map((entity) => ({ entity }));
   }
 
-  private _buildRows(live?: ReturnType<typeof liveConsumers>): ConsumerRow[] {
+  private _buildRows(live?: ConsumerTotals): ConsumerRow[] {
     if (!this.hass || !this._config) return [];
     const nameStrip = this._config.name_strip
       ?? (live ? [...DEFAULT_TOP_CONSUMERS_NAME_STRIP, ...TOP_CONSUMERS_LIVE_NAME_STRIP] : DEFAULT_TOP_CONSUMERS_NAME_STRIP);
@@ -392,6 +408,21 @@ export class M3TopConsumersCard extends TemplatedCard(LitElement) implements Lov
     return () => openEntityDetail(this, entityId);
   }
 
+  /** What the Live period reads besides the power of the devices. */
+  private _liveEntities(): (string | undefined)[] {
+    const config = this._config;
+    if (!config || config.period !== "live") return [];
+    const periods = this._mosaicLook ? usagePeriods(config) : [];
+    return [
+      config.power_entity,
+      ...periods.flatMap((period) => [
+        config[`${period}_cost`],
+        config[`${period}_energy`],
+        ...(this.hass ? (config.power_entities ?? []).map((entry) => energySensor(this.hass!, entry, period)) : []),
+      ]),
+    ];
+  }
+
   protected shouldUpdate(changed: PropertyValues): boolean {
     // In "energy" mode the rows come from fetched statistics rather than from
     // states, so the historical snapshot provides the actual amounts; _sourceEntities
@@ -401,7 +432,7 @@ export class M3TopConsumersCard extends TemplatedCard(LitElement) implements Lov
       this.hass,
       [
         ...this._sourceEntities().map((e) => e.entity),
-        this._config?.period === "live" ? this._config.power_entity : undefined,
+        ...this._liveEntities(),
       ],
     );
   }
@@ -629,10 +660,10 @@ export class M3TopConsumersCard extends TemplatedCard(LitElement) implements Lov
   }
 
   /** The first tap shows a device's share in the header, the second opens it. */
-  private _tapTile(row: ConsumerRow): void {
+  private _tapTile(row: ConsumerRow, { usage }: MosaicView): void {
     if (this._selected !== row.key) return this._select(row.key);
     this._select(undefined);
-    if (row.entity) this._moreInfo(row.entity)();
+    if (row.entity) this._moreInfo(usage?.sensors.get(row.key) ?? row.entity)();
   }
 
   private _power(watts: number): { value: string; unit: string } {
@@ -650,7 +681,45 @@ export class M3TopConsumersCard extends TemplatedCard(LitElement) implements Lov
     return `${value} ${unit}`;
   }
 
-  private _renderMosaic(live: ReturnType<typeof liveConsumers>, name: string) {
+  private _kwh(wattHours: number): string {
+    const value = wattHours / 1000;
+    return formatNumber(this._language, value, { maximumFractionDigits: value < 99.995 ? 2 : 0 });
+  }
+
+  /** Power for the live tab. For the others what it cost, or the energy while there is no price. */
+  private _amount(value: number, { usage, currency }: MosaicView): { value: string; unit: string } {
+    if (!usage) return this._power(value);
+    if (usage.price === undefined) return { value: this._kwh(value), unit: "kWh" };
+    return { value: formatCurrency((value / 1000) * usage.price, currency, this._language), unit: "" };
+  }
+
+  private _amountText(amount: number, view: MosaicView): string {
+    const { value, unit } = this._amount(amount, view);
+    return unit ? `${value} ${unit}` : value;
+  }
+
+  private _selectTab(tab: MosaicTab): void {
+    this._select(undefined);
+    this._tab = tab;
+  }
+
+  private _renderMosaic(power: ConsumerTotals, name: string) {
+    const config = this._config!;
+    const periods = usagePeriods(config);
+    const usages = new Map(periods.map((period) => [period, periodUsage(this.hass!, config, period)]));
+    const usage = this._tab === "live" ? undefined : usages.get(this._tab);
+    const tab = usage ? this._tab : "live";
+    const view: MosaicView = {
+      tab,
+      readings: usage?.readings ?? power,
+      usage,
+      currency: usageCurrency(this.hass!, config) ?? DEFAULT_COST_CURRENCY,
+    };
+    const live = view.readings;
+    if (tab !== this._steadyTab) {
+      this._steadyTab = tab;
+      this._steady = new Map();
+    }
     const devices = this._buildRows(live);
     const rows = [...devices];
     if (live.untracked > 0) {
@@ -677,13 +746,10 @@ export class M3TopConsumersCard extends TemplatedCard(LitElement) implements Lov
     const open = this._liveSummaryExpanded && listed.length > 0;
 
     const trackedOnly = live.total === undefined || live.exceedsTotal;
-    const total = live.total ?? live.tracked;
-    const shareText = (r: ConsumerRow) => {
-      const percent = live.denominator > 0 ? Math.round((r.value / live.denominator) * 100) : 0;
-      return this._t(trackedOnly ? "top_consumers_share_tracked" : "top_consumers_share")
-        .replace("{n}", percent > 0 ? String(percent) : this._t("top_consumers_under_one"))
+    const shareText = (r: ConsumerRow) =>
+      this._t(!trackedOnly ? "top_consumers_share" : usage ? "top_consumers_share_devices" : "top_consumers_share_tracked")
+        .replace("{n}", this._percent(r, live))
         .replace("{name}", () => r.name);
-    };
     const selected = rows.find((r) => r.key === this._selected);
     const subtitle = selected
       ? shareText(selected)
@@ -692,13 +758,16 @@ export class M3TopConsumersCard extends TemplatedCard(LitElement) implements Lov
         : this._config!.subtitle || this._t("top_consumers_active").replace("{n}", String(devices.length));
     const note = live.exceedsTotal
       ? this._t("top_consumers_power_mismatch")
-      : this._config!.power_entity && live.total === undefined
-        ? this._t("top_consumers_home_unavailable")
-        : "";
+      : usage
+        ? ""
+        : this._config!.power_entity && live.total === undefined
+          ? this._t("top_consumers_home_unavailable")
+          : "";
 
     const light = onLightSurface(this);
-    const totalTone = powerTone(total ?? 0);
-    const totalPower = total === undefined ? undefined : this._power(total);
+    const now = power.total ?? power.tracked;
+    const totalTone = powerTone(now ?? 0);
+    const totalPower = now === undefined ? undefined : this._power(now);
     const restSurface = tintOn(this, "var(--primary-text-color)", undefined, 7);
     const vars = buildCssVars({
       "mosaic-tone": totalTone,
@@ -716,40 +785,122 @@ export class M3TopConsumersCard extends TemplatedCard(LitElement) implements Lov
     `;
     const toggle = () => this._toggleLiveSummary();
     const toggleHint = this._t(open ? "top_consumers_show_fewer" : "top_consumers_show_all");
-    const totalText = total === undefined ? "—" : this._powerText(total);
+    const totalText = now === undefined ? "—" : this._powerText(now);
 
     // Drawn in the order they are configured: moving an element in the page
     // would cut off the transition that carries it to its new place.
     const tiles = rows.filter((r) => layout.has(r.key));
+    const tabs: MosaicTab[] = ["live", ...periods];
+    const empty = this._mosaicEmptyText(view, rows.length);
     return html`
-      ${listed.length
+      ${periods.length
+        ? html`<div class="mosaic-tabs" role="group" aria-label=${name} style=${`${vars} --tabs: ${tabs.length}; --tab: ${tabs.indexOf(tab)};`}>
+            <span class="tab-pill"></span>
+            ${tabs.map((t) => this._renderTab(t, {
+              view,
+              watts: now,
+              usages,
+              active: devices.length,
+              selected,
+              open: listed.length ? open : undefined,
+            }))}
+          </div>`
+        : listed.length
         ? html`<button type="button" class="mosaic-head" style=${vars} aria-expanded=${String(open)}
             aria-label=${`${name}, ${totalText}, ${subtitle}. ${toggleHint}`} @click=${toggle}>${head}</button>`
         : html`<div class="mosaic-head" style=${vars}>${head}</div>`}
       ${tiles.length === 0
         ? nothing
-        : html`<div class="mosaic" style=${vars}>
-            ${repeat(this._inConfigOrder(tiles), (r) => r.key, (r) => this._renderTile(r, layout.get(r.key)!, steady.get(r.key)!, shareText(r), light))}
+        : html`<div class="mosaic on-${tab}" style=${vars}>
+            ${repeat(this._inConfigOrder(tiles), (r) => r.key, (r) => this._renderTile(r, layout.get(r.key)!, steady.get(r.key)!, shareText(r), light, view))}
             ${rest.length
               ? html`<button type="button" class="tile ${mosaicTileSize(layout.get(REST)!)}"
                   style=${`${this._tilePlace(layout.get(REST)!)} --tile-ink: var(--m3p-secondary-text); background-color: ${restSurface};`}
-                  aria-label=${`${this._t("top_consumers_more").replace("{n}", String(rest.length))}, ${this._powerText(restWatts)}. ${toggleHint}`}
+                  aria-label=${`${this._t("top_consumers_more").replace("{n}", String(rest.length))}, ${this._amountText(restWatts, view)}. ${toggleHint}`}
                   @click=${toggle}
-                >${this._renderTileContent("mdi:dots-grid", this._t("top_consumers_more").replace("{n}", String(rest.length)), restWatts)}</button>`
+                >${this._renderTileContent("mdi:dots-grid", this._t("top_consumers_more").replace("{n}", String(rest.length)), restWatts, view)}</button>`
               : nothing}
           </div>`}
+      ${periods.length && empty ? html`<div class="mosaic-note">${empty}</div>` : nothing}
       ${note && (open || !listed.length) ? html`<div class="mosaic-note">${note}</div>` : nothing}
       ${open
         ? html`<div class="mosaic-list" style=${vars}>
             ${repeat(listed, (r) => r.key, (r) => html`<button type="button"
               class="mosaic-row ${this._selected === r.key ? "selected" : ""}"
-              style=${`--tile-ink: ${foregroundOn(this._tileTone(r, r.value), restSurface, 3, this)};`}
-              aria-label=${`${shareText(r)}, ${this._powerText(r.value)}`}
-              @click=${() => this._tapTile(r)}
-            >${this._renderTileLabel(r.name, r.value)}</button>`)}
+              style=${`--tile-ink: ${foregroundOn(this._tileTone(r, r.value, view), restSurface, 3, this)};`}
+              aria-label=${`${shareText(r)}, ${this._amountText(r.value, view)}`}
+              @click=${() => this._tapTile(r, view)}
+            >${this._renderTileLabel(r.name, r.value, view)}</button>`)}
           </div>`
         : nothing}
     `;
+  }
+
+  private _percent(row: ConsumerRow, readings: ConsumerTotals): string {
+    const percent = readings.denominator > 0 ? Math.round((row.value / readings.denominator) * 100) : 0;
+    return percent > 0 ? String(percent) : this._t("top_consumers_under_one");
+  }
+
+  private _mosaicEmptyText({ tab, usage }: MosaicView, rows: number): string {
+    if (!usage || tab === "live") return rows === 0 ? this._t("top_consumers_live_empty") : "";
+    if (usage.sensors.size === 0) return this._t("top_consumers_no_energy_sensors");
+    return rows === 0 ? this._t("top_consumers_empty").replace("{period}", this._t(`top_consumers_period_${tab}`)) : "";
+  }
+
+  /** One of Now, Today and Month, with its total. Tapped again, the open tab lists the rest. */
+  private _renderTab(tab: MosaicTab, { view, watts, usages, active, selected, open }: {
+    view: MosaicView;
+    watts?: number;
+    usages: Map<UsagePeriod, PeriodUsage>;
+    active: number;
+    selected?: ConsumerRow;
+    open?: boolean;
+  }) {
+    const current = tab === view.tab;
+    const money = (amount: number) => formatCurrency(amount, view.currency, this._language);
+    let label: string;
+    let value = "—";
+    let unit = "";
+    let detail = "";
+    if (tab === "live") {
+      label = this._t("top_consumers_tab_now");
+      if (watts !== undefined) ({ value, unit } = this._power(watts));
+      const price = usages.get("month")?.price ?? usages.get("today")?.price;
+      detail = price !== undefined && watts !== undefined
+        ? this._t("top_consumers_per_hour").replace("{cost}", () => money((watts / 1000) * price))
+        : current ? this._t("top_consumers_on").replace("{n}", String(active)) : "";
+    } else {
+      label = this._t(tab === "today" ? "usage_today" : "usage_month");
+      const { cost, readings } = usages.get(tab)!;
+      const energy = readings.total ?? readings.tracked;
+      const kwh = energy === undefined ? undefined : this._kwh(energy);
+      if (cost !== undefined) {
+        value = money(cost);
+        detail = kwh ? `${kwh} kWh` : "";
+      } else if (kwh && !this._config![`${tab}_cost`]) {
+        value = kwh;
+        unit = "kWh";
+      } else if (kwh) {
+        detail = `${kwh} kWh`;
+      }
+    }
+    if (current && selected) {
+      detail = this._t("top_consumers_tab_share")
+        .replace("{n}", this._percent(selected, view.readings))
+        .replace("{name}", () => selected.name);
+    }
+    const hint = current && open !== undefined ? `. ${this._t(open ? "top_consumers_show_fewer" : "top_consumers_show_all")}` : "";
+    return html`<button
+      type="button"
+      class="mosaic-tab ${tab} ${current ? "on" : ""}"
+      aria-pressed=${String(current)}
+      aria-label=${`${label}, ${value}${unit ? ` ${unit}` : ""}${detail ? `, ${detail}` : ""}${hint}`}
+      @click=${() => (!current ? this._selectTab(tab) : open !== undefined ? this._toggleLiveSummary() : undefined)}
+    >
+      <span class="tab-label">${tab === "live" ? html`<i class="mosaic-dot"></i>` : nothing}<span>${label}</span></span>
+      <span class="tab-value">${value}${unit ? html`<small>${unit}</small>` : nothing}</span>
+      <span class="tab-detail">${detail}</span>
+    </button>`;
   }
 
   private _inConfigOrder(rows: ConsumerRow[]): ConsumerRow[] {
@@ -758,9 +909,10 @@ export class M3TopConsumersCard extends TemplatedCard(LitElement) implements Lov
     return [...rows].sort((a, b) => at(a) - at(b));
   }
 
-  private _tileTone(row: ConsumerRow, watts: number): string {
+  private _tileTone(row: ConsumerRow, value: number, { usage, readings }: MosaicView): string {
     if (row.key === UNTRACKED) return "var(--primary-text-color)";
-    return (row.ownColor ? cssValue(row.color) : undefined) ?? powerTone(watts);
+    return (row.ownColor ? cssValue(row.color) : undefined)
+      ?? (usage ? shareTone(value / readings.denominator) : powerTone(value));
   }
 
   /** Left and width are shares of the card, so the tiles fill it while it is resized. */
@@ -770,32 +922,32 @@ export class M3TopConsumersCard extends TemplatedCard(LitElement) implements Lov
     return `left: ${share(x)}); top: ${y.toFixed(1)}px; width: ${share(w + MOSAIC_GAP)} - ${MOSAIC_GAP}px); height: ${h.toFixed(1)}px;`;
   }
 
-  private _renderTile(row: ConsumerRow, rect: MosaicRect, steadyWatts: number, share: string, light: boolean) {
-    const tone = this._tileTone(row, steadyWatts);
+  private _renderTile(row: ConsumerRow, rect: MosaicRect, steadyWatts: number, share: string, light: boolean, view: MosaicView) {
+    const tone = this._tileTone(row, steadyWatts, view);
     const untracked = row.key === UNTRACKED;
     const surface = untracked ? tintOn(this, tone, undefined, 7) : mixOnSurface(this, tone, light ? MOSAIC_TINT_LIGHT : MOSAIC_TINT);
     const style = `${this._tilePlace(rect)} background-color: ${surface}; `
       + `--tile-ink: ${foregroundOn(tone, surface, 3, this)}; --tile-sheen: ${sheenSeconds(steadyWatts)}s;`;
     return html`<button
       type="button"
-      class="tile ${mosaicTileSize(rect)} ${untracked ? "" : "live"} ${this._selected === row.key ? "selected" : ""}"
+      class="tile ${mosaicTileSize(rect)} ${untracked || view.usage ? "" : "live"} ${this._selected === row.key ? "selected" : ""}"
       style=${style}
       title=${row.name}
-      aria-label=${`${share}, ${this._powerText(row.value)}`}
-      @click=${() => this._tapTile(row)}
-    >${this._renderTileContent(row.icon, row.name, row.value)}</button>`;
+      aria-label=${`${share}, ${this._amountText(row.value, view)}`}
+      @click=${() => this._tapTile(row, view)}
+    >${this._renderTileContent(row.icon, row.name, row.value, view)}</button>`;
   }
 
-  private _renderTileContent(icon: string, name: string, watts: number) {
-    return html`<ha-icon icon=${icon}></ha-icon><span class="tile-label">${this._renderTileLabel(name, watts)}</span>`;
+  private _renderTileContent(icon: string, name: string, value: number, view: MosaicView) {
+    return html`<ha-icon icon=${icon}></ha-icon><span class="tile-label">${this._renderTileLabel(name, value, view)}</span>`;
   }
 
-  private _renderTileLabel(name: string, watts: number) {
-    const { value, unit } = this._power(watts);
-    return html`<span class="tile-name">${name}</span><span class="tile-power">${value}<small>${unit}</small></span>`;
+  private _renderTileLabel(name: string, amount: number, view: MosaicView) {
+    const { value, unit } = this._amount(amount, view);
+    return html`<span class="tile-name">${name}</span><span class="tile-power">${value}${unit ? html`<small>${unit}</small>` : nothing}</span>`;
   }
 
-  private _renderLiveGauge(live: ReturnType<typeof liveConsumers>, rows: ConsumerRow[], showNote: boolean) {
+  private _renderLiveGauge(live: ConsumerTotals, rows: ConsumerRow[], showNote: boolean) {
     const note = live.untracked > 0
       ? this._t("top_consumers_untracked_power").replace("{power}", this._formatValue(live.untracked))
       : live.exceedsTotal

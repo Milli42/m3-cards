@@ -11,7 +11,8 @@ section_order: 56.5
 A compact, headerless summary that shows Today and Month side by side. Each row
 pairs the cost with the energy used. On narrow cards, the two periods move below
 the row name without hiding either one. Keep it above Top Consumers in Live mode
-to see the spending totals and the current power draw together.
+to see the spending totals and the current power draw together, or give Top
+Consumers the same sensors and it shows both in one card.
 
 <details>
 <summary>Configuration &amp; example</summary>

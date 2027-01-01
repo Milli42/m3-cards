@@ -30,6 +30,13 @@ export function powerTone(watts: number): string {
   return toHex(mixColors(to, from, (at - a) / (b - a)));
 }
 
+/** The same scale for a share of a day's or a month's use: a quarter is yellow, two thirds are orange. */
+const SHARE_WATTS = 6000;
+
+export function shareTone(share: number): string {
+  return powerTone(share * SHARE_WATTS);
+}
+
 /** Seconds the sheen takes to cross a tile: the more power, the faster. */
 export function sheenSeconds(watts: number): number {
   const seconds = 7 - Math.log10(Math.max(watts, 10) / 10) * 2;
@@ -277,6 +284,88 @@ export const mosaicStyles = css`
     transform: rotate(180deg);
   }
 
+  /* Now, Today and Month, in place of the header. */
+  .mosaic-tabs {
+    position: relative;
+    display: grid;
+    grid-template-columns: repeat(var(--tabs), minmax(0, 1fr));
+    gap: 4px;
+    margin-bottom: -2px;
+  }
+
+  .tab-pill {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: calc((100% + 4px) / var(--tabs) * var(--tab));
+    width: calc((100% + 4px) / var(--tabs) - 4px);
+    border-radius: 18px;
+    background: var(--mosaic-rest);
+    transition: inset-inline-start 500ms ${SPRING};
+  }
+
+  .mosaic-look .mosaic-tab {
+    position: relative;
+    min-width: 0;
+    height: 64px;
+    box-sizing: border-box;
+    padding: 7px 4px 7px 12px;
+    border-radius: 18px;
+    background: none;
+    color: var(--m3p-text);
+    touch-action: manipulation;
+  }
+
+  .mosaic-tab > span {
+    display: block;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .mosaic-tab > .tab-label {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    overflow: visible;
+    font-size: 12px;
+    line-height: 14px;
+    font-weight: 600;
+    color: var(--m3p-secondary-text);
+  }
+
+  .mosaic-tab > .tab-value {
+    font-size: 19px;
+    line-height: 22px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+  }
+
+  .mosaic-tab.live > .tab-value {
+    color: var(--mosaic-ink);
+    transition: color 500ms;
+  }
+
+  .tab-value small {
+    font-size: 13px;
+    line-height: 1;
+    font-weight: 600;
+    letter-spacing: 0;
+    margin-inline-start: 2px;
+  }
+
+  .tab-label > span,
+  .mosaic-tab > .tab-detail {
+    opacity: 0.7;
+  }
+
+  .mosaic-tab > .tab-detail {
+    min-height: 14px;
+    font-size: 12px;
+    line-height: 14px;
+    color: var(--m3p-secondary-text);
+  }
+
   .mosaic {
     position: relative;
     flex: none;
@@ -370,6 +459,40 @@ export const mosaicStyles = css`
     font-weight: 700;
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
+  }
+
+  /* One name per tab, so that the numbers come in again on every switch. */
+  .on-live .tile-power {
+    animation: mosaic-swap-live 300ms ${EASING};
+  }
+
+  .on-today .tile-power {
+    animation: mosaic-swap-today 300ms ${EASING};
+  }
+
+  .on-month .tile-power {
+    animation: mosaic-swap-month 300ms ${EASING};
+  }
+
+  @keyframes mosaic-swap-live {
+    from {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+  }
+
+  @keyframes mosaic-swap-today {
+    from {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+  }
+
+  @keyframes mosaic-swap-month {
+    from {
+      opacity: 0;
+      transform: translateY(6px);
+    }
   }
 
   .tile-power small {
@@ -498,12 +621,15 @@ export const mosaicStyles = css`
   .no-animations .mosaic-dot::after,
   .no-animations .tile,
   .no-animations .tile.live::before,
+  .no-animations .tile-power,
   .no-animations .mosaic-list {
     animation: none;
   }
 
   .no-animations .mosaic-total,
   .no-animations .mosaic-chevron,
+  .no-animations .tab-pill,
+  .no-animations .tab-value,
   .mosaic-look.no-animations .tile,
   .mosaic-look.no-animations .mosaic-row {
     transition: none;
