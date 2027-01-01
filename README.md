@@ -8232,9 +8232,10 @@ seconds. A button whose camera sees motion pulses in amber.
 <details>
 <summary>Configuration, examples & options</summary>
 
-The pictures come from the
-[WebRTC Camera](https://github.com/AlexxIT/WebRTC) integration, which has to be
-installed.
+Any `camera` entity works, with nothing else to install: Home Assistant's own
+player shows it, as it does in the dashboards. Only a go2rtc stream name or
+address (`url`) needs the [WebRTC Camera](https://github.com/AlexxIT/WebRTC)
+integration.
 
 ```yaml
 type: custom:m3-camera-card
@@ -8249,6 +8250,7 @@ groups:
       - entity: camera.front_yard
         name: Front yard
         motion: binary_sensor.front_yard_motion
+        # Only for a camera whose buttons are not found by themselves
         ptz:
           left: button.front_yard_ptz_left
           right: button.front_yard_ptz_right
@@ -8259,11 +8261,15 @@ groups:
         name: Back yard
 ```
 
+**Pan, tilt and zoom** show up by themselves when the camera's device has such
+buttons, as Reolink cameras do. Zoom also works through the camera's zoom slider.
+
 ### From a WebRTC Camera card
 
 A camera takes every option of a WebRTC Camera card, such as `url`, `mode`,
 `media`, `server`, `poster` or `digital_ptz`. Copy what stands in your card into
-an entry under `cameras`. `ptz` and `shortcuts` work as they are, and this card
+an entry under `cameras`. With one of these options the WebRTC Camera integration
+plays the camera, if it is installed. `ptz` and `shortcuts` work as they are, and this card
 draws their buttons itself. `${…}` templates inside `ptz` are not supported.
 
 ### Options
@@ -8292,10 +8298,12 @@ draws their buttons itself. `${…}` templates inside `ptz` are not supported.
 | `entity` / `url` | – | Camera entity, or a stream name from go2rtc |
 | `name` | entity's name | |
 | `motion` | – | One or more sensors that mark the button while they are `on` |
-| `ptz` | – | `left`, `right`, `up`, `down`, `zoom_in`, `zoom_out`, `home`: a button, script or switch each. `stop` is pressed when you let go. Or the `ptz` block of a WebRTC Camera card |
+| `player` | `auto` | `ha` for Home Assistant's own player, `webrtc` for the WebRTC Camera integration. `auto` takes `ha` unless there is a `url` or an option only the other one knows |
+| `muted` | `true` | `false` starts with sound, where the browser allows it |
+| `ptz` | – | `left`, `right`, `up`, `down`, `zoom_in`, `zoom_out`, `home`: a button, script or switch each. `stop` is pressed when you let go. `zoom` takes a `number` instead of the two zoom buttons. Left out, they are found on the camera's device; `false` hides them. Or the `ptz` block of a WebRTC Camera card |
 | `shortcuts` | – | Extra buttons with `name`, `icon` and `service` (with `service_data`) or `more_info` |
 | `snapshot` | saves the picture | An action to run instead, such as `camera.snapshot` |
-| anything else | – | Goes to the WebRTC Camera card. Cameras start muted unless you set `muted: false` |
+| anything else | – | Goes to the WebRTC Camera card |
 
 </details>
 
