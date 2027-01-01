@@ -60,6 +60,46 @@ tile, faster the more power it draws.
 - Devices without an icon get one guessed from their name. Set `icon`, `name`
   or `color` per device to choose your own.
 
+### Today and Month tabs
+
+<img src="docs/images/top-consumers-tabs.png" alt="Top Consumers Card with Now, Today and Month tabs — power right now, what each device cost today, and this month" width="440">
+
+Give the card your whole-home cost and energy sensors and its header becomes
+**Now**, **Today** and **Month**, each with its total. Choose one and the tiles
+rearrange to show what every device cost in that period, colored by its share
+of the total. It holds what the Energy & Cost card shows for the whole home,
+and where it went.
+
+```yaml
+type: custom:m3-top-consumers-card
+period: live
+power_entity: sensor.house_power
+power_entities:
+  - entity: sensor.heat_pump_power
+  - entity: sensor.truck_power
+    today_energy: sensor.daily_truck_electricity_usage    # Optional, see below
+    month_energy: sensor.monthly_truck_electricity_usage
+today_cost: sensor.daily_electricity_cost
+today_energy: sensor.daily_electricity_usage
+month_cost: sensor.monthly_electricity_cost
+month_energy: sensor.monthly_electricity_usage
+currency: USD
+```
+
+- **Every device needs an energy sensor per period.** The card looks for them on
+  the same device as the power sensor, by names such as "Energy Today" and
+  "Energy This Month", which the Emporia Vue integration provides. The editor
+  lists what it found under **Today and month** and lets you choose another.
+- A device's cost is its energy times the price per kWh, which is the
+  whole-home cost divided by the whole-home energy. Without a cost sensor the
+  tabs show kWh. **Now** shows what the current power costs per hour.
+- What no device accounts for is the **Untracked** tile. That includes devices
+  without an energy sensor.
+- The tabs show whatever period the sensors count. If the whole-home sensor
+  follows a billing month, the devices' sensors should too.
+- A tab appears once one of its two whole-home sensors is set. Tap the open tab
+  to list the rest, as you would the header.
+
 **The classic look.** `look: classic` brings back the total with one segmented
 bar. Select the header to see the top three active devices (or the configured
 `top_count`), then the overflow row for the others.
@@ -77,7 +117,7 @@ power_entities:
 
 Use power sensors in W or kW, not energy meters in kWh. Off, unavailable,
 and negative device readings do not appear. The card updates as Home Assistant receives new readings; it does not query Recorder in Live
-mode. `source`, `entities`, and cost settings apply only to historical periods.
+mode. `source`, `entities`, `unit_mode` and the price source apply only to historical periods.
 
 ### Ranking, overflow row, name cleanup
 
@@ -125,14 +165,15 @@ overflow row appear in `currency`.
 | `entities` | list | – | Only for `source: entities` — `entity`, optionally `name`/`icon`/`color` |
 | `period` | `live` \| `today` \| `yesterday` \| `week` \| `month` | `today` | Live power or historical time range |
 | `power_entity` | string | – | Optional whole-home power sensor for `period: live` |
-| `power_entities` | list | – | Device power sensors for `period: live` — `entity`, optionally `name`/`icon`/`color` |
+| `power_entities` | list | – | Device power sensors for `period: live` — `entity`, optionally `name`/`icon`/`color`, and `today_energy`/`month_energy` for the tabs |
+| `today_cost` / `today_energy` / `month_cost` / `month_energy` | string | – | Whole-home sensors that add the Today and Month tabs to the mosaic |
 | `look` | `mosaic` \| `classic` | `mosaic` | How `period: live` is drawn |
 | `top_count` | number | `3` | Number of full rows before the overflow row (not in the mosaic) |
 | `rest_mode` | `collapse` \| `hide` \| `show_all` | `collapse` | Behavior for devices beyond `top_count` |
 | `name_strip` | string[] | see above | Regex/text patterns removed from entity names |
 | `unit_mode` | `energy` \| `cost` | `energy` | Rank by kWh or by cost |
-| `price_source` / `price_entity` / `price` / `price_unit` / `currency` | see M3 Cost Card | `energy_dashboard` | Only for `unit_mode: cost` |
-| `name` | string | "Top Consumers" | Displayed name |
+| `price_source` / `price_entity` / `price` / `price_unit` / `currency` | see M3 Cost Card | `energy_dashboard` | Only for `unit_mode: cost`. The tabs use `currency` too, by default that of the cost sensors or of Home Assistant |
+| `name` | string | "Top Consumers" | Displayed name (not with the tabs, which take its place) |
 | `icon` | string | `mdi:trophy-outline` | Icon in the icon tile (not in the mosaic) |
 | `subtitle` | string | "{period} · {n} devices" | Subtitle override |
 | `accent_color` | string | `#85b7eb`; `primary` on a card added from the card picker | Color of the header total. The mosaic colors it by power instead |

@@ -255,6 +255,8 @@ implementiert sind. Ein Fehlschlag hier betrifft potenziell alle Karten gleichze
 | Mosaik, Antippen | Kachel antippen, dann nochmal | Zuerst steht der Anteil im Kopf (8 s), beim zweiten Mal öffnen sich die Details |
 | Mosaik, aufgeklappt | Kopf oder „N weitere“ antippen | Liste mit den übrigen Geräten und allen, deren Kachel keinen Namen zeigt |
 | Mosaik, Handy | 382 und 393 px Breite, hell und dunkel, „Bewegung reduzieren“ | Nichts läuft über, jede Kachel ist lesbar und antippbar; ohne Bewegung steht alles still |
+| Mosaik, Reiter | `today_cost`, `today_energy`, `month_cost`, `month_energy` setzen, dann Jetzt/Heute/Monat antippen | Kacheln gleiten um und zeigen Kosten je Gerät; die Summen entsprechen den Haussensoren; ohne Kostensensor stehen kWh da |
+| Mosaik, Energiesensoren | Editor, „Heute und Monat“, mit einem Emporia Vue | Zu jedem Gerät sind Tages- und Monatssensor schon gefunden; ein anderer lässt sich wählen |
 | `rest_mode: "collapse"` | Mehr Geräte als `top_count` | „N weitere“-Button mit FLIP-Animation beim Auf-/Zuklappen |
 | `unit_mode: "cost"` | Mit `price_source` konfiguriert | Ranking sortiert nach Kosten statt kWh, Währungsformat korrekt |
 | `name_strip` | Entitätsnamen mit Suffix wie „ Steckdose“ | Suffix wird im Zeilennamen entfernt |

@@ -11,18 +11,15 @@ function readWatts(state: HassEntity | undefined): number | undefined {
   return Number.isFinite(watts) && watts >= 0 ? watts : undefined;
 }
 
-/** Live consumption in watts. Do not treat export, offline sensors or energy totals as load. */
-export function liveConsumers(states: Record<string, HassEntity>, deviceIds: string[], totalEntity?: string) {
+/** The devices that use something, what they add up to, and what the whole-home reading leaves over. */
+export function consumerTotals(readings: Iterable<readonly [string, number | undefined]>, total: number | undefined) {
   const devices = new Map<string, number>();
   let tracked: number | undefined;
-  for (const id of new Set(deviceIds)) {
-    if (id === totalEntity) continue;
-    const watts = readWatts(states[id]);
-    if (watts === undefined) continue;
-    tracked = (tracked ?? 0) + watts;
-    if (watts > 0) devices.set(id, watts);
+  for (const [id, value] of readings) {
+    if (value === undefined) continue;
+    tracked = (tracked ?? 0) + value;
+    if (value > 0) devices.set(id, value);
   }
-  const total = totalEntity ? readWatts(states[totalEntity]) : undefined;
   const denominator = Math.max(total ?? 0, tracked ?? 0);
   // Normalize near-equal sums without inventing an untracked or excess load
   // from floating-point conversion and addition errors.
@@ -36,4 +33,15 @@ export function liveConsumers(states: Record<string, HassEntity>, deviceIds: str
     exceedsTotal: difference < -tolerance,
     denominator,
   };
+}
+
+export type ConsumerTotals = ReturnType<typeof consumerTotals>;
+
+/** Live consumption in watts. Do not treat export, offline sensors or energy totals as load. */
+export function liveConsumers(states: Record<string, HassEntity>, deviceIds: string[], totalEntity?: string): ConsumerTotals {
+  const ids = [...new Set(deviceIds)].filter((id) => id !== totalEntity);
+  return consumerTotals(
+    ids.map((id) => [id, readWatts(states[id])] as const),
+    totalEntity ? readWatts(states[totalEntity]) : undefined,
+  );
 }

@@ -1,6 +1,6 @@
 import { LitElement, html, css, nothing } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
-import type { HomeAssistant, LovelaceCardEditor, M3TopConsumersCardConfig } from "./types";
+import type { HomeAssistant, LovelaceCardEditor, M3TopConsumersCardConfig, TopConsumerPowerEntityConfig } from "./types";
 import { DEFAULT_TOP_CONSUMERS_RADIUS, DEFAULT_TOP_CONSUMERS_COUNT, TOP_CONSUMERS_MIN_COUNT, TOP_CONSUMERS_MAX_COUNT } from "./const";
 import { localize, type TranslationKey } from "./localize";
 import {
@@ -18,6 +18,7 @@ import {
   renderAppearanceSection,
   type AppearanceState,
 } from "./shared/appearance-editor";
+import { findEnergySensor, usageCurrency, usagePeriods, USAGE_PERIODS } from "./shared/period-usage";
 import { getEntityPlatform } from "./shared/ha-registry";
 import {
   notifyServiceSchema,
@@ -54,6 +55,12 @@ import {
 // consumption, and `last_period` is the previous completed week. Ranking those
 // states in Jinja is honest. Everything else is refused with an explanation.
 const WEEKLY_DIGEST_UNITS = new Set(["Wh", "kWh", "MWh"]);
+
+/** The whole-home sensors behind the Today and Month tabs, and the energy sensors of one device. */
+const USAGE_FIELDS = ["today_cost", "today_energy", "month_cost", "month_energy"] as const;
+const DEVICE_ENERGY_FIELDS = ["today_energy", "month_energy"] as const;
+const sensorFields = (names: readonly string[]): SchemaEntry[] =>
+  names.map((name) => ({ name, selector: { entity: { domain: "sensor" } } }));
 
 type DigestEligibility = "checking" | "ok" | "source" | "empty" | "unsupported";
 
@@ -409,6 +416,10 @@ export class M3TopConsumersCardEditor extends LitElement implements LovelaceCard
       price: "editor_cost_price",
       price_unit: "editor_cost_price_unit",
       currency: "editor_cost_currency",
+      today_cost: "energy_cost_today_cost",
+      today_energy: "energy_cost_today_energy",
+      month_cost: "energy_cost_month_cost",
+      month_energy: "energy_cost_month_energy",
       notify_service: "editor_notify_service",
       notify_title: "editor_notify_title",
       notify_message: "editor_notify_message",
@@ -463,6 +474,92 @@ export class M3TopConsumersCardEditor extends LitElement implements LovelaceCard
     const { power_entity: _oldMeter, ...rest } = this._config;
     this._config = { ...rest, period, ...(power_entity ? { power_entity } : {}), power_entities };
     fireEvent(this, "config-changed", { config: this._config });
+  }
+
+  private _usageChanged(ev: CustomEvent): void {
+    ev.stopPropagation();
+    if (!this._config) return;
+    const config = { ...this._config };
+    for (const field of USAGE_FIELDS) {
+      const value = ev.detail.value[field] as string | undefined;
+      if (value) config[field] = value;
+      else delete config[field];
+    }
+    const currency = (ev.detail.value.currency as string | undefined)?.trim();
+    // The form shows the currency that was found; only another one is a setting.
+    if (!currency) delete config.currency;
+    else if (currency !== this._shownCurrency()) config.currency = currency;
+    this._config = config;
+    fireEvent(this, "config-changed", { config });
+  }
+
+  private _shownCurrency(): string | undefined {
+    return this._config!.currency ?? usageCurrency(this.hass!, this._config!);
+  }
+
+  private _deviceEnergyChanged(ev: CustomEvent, index: number): void {
+    ev.stopPropagation();
+    const entry = this._config?.power_entities?.[index];
+    if (!entry || !this.hass) return;
+    const changed = { ...entry };
+    for (const period of USAGE_PERIODS) {
+      const value = ev.detail.value[`${period}_energy`] as string | undefined;
+      // What the card finds by itself does not need to be in the config.
+      if (value && value !== findEnergySensor(this.hass, entry.entity, period)) changed[`${period}_energy`] = value;
+      else delete changed[`${period}_energy`];
+    }
+    const power_entities = this._config!.power_entities!.map((e, i) => (i === index ? changed : e));
+    this._config = { ...this._config!, power_entities };
+    fireEvent(this, "config-changed", { config: this._config });
+  }
+
+  private _renderDeviceEnergy(entry: TopConsumerPowerEntityConfig, index: number) {
+    const hass = this.hass!;
+    const periods = usagePeriods(this._config!);
+    const data = Object.fromEntries(periods.map((period) => [
+      `${period}_energy`,
+      entry[`${period}_energy`] ?? findEnergySensor(hass, entry.entity, period),
+    ]));
+    const name = entry.name || hass.states[entry.entity]?.attributes.friendly_name || entry.entity;
+    const complete = Object.values(data).every(Boolean);
+    return html`
+      <details class="device-energy">
+        <summary>${complete ? name : this._t("editor_top_consumers_usage_missing").replace("{name}", () => name)}</summary>
+        <ha-form
+          .hass=${hass}
+          .data=${data}
+          .schema=${sensorFields(DEVICE_ENERGY_FIELDS.filter((field) => field in data))}
+          .computeLabel=${this._computeLabel}
+          @value-changed=${(ev: CustomEvent) => this._deviceEnergyChanged(ev, index)}
+        ></ha-form>
+      </details>
+    `;
+  }
+
+  private _renderUsage() {
+    const config = this._config!;
+    const devices = usagePeriods(config).length ? config.power_entities ?? [] : [];
+    return html`
+      <ha-expansion-panel outlined .header=${this._t("editor_top_consumers_usage_header")}>
+        <ha-icon slot="leading-icon" icon="mdi:cash-clock"></ha-icon>
+        <div class="panel-content">
+          <div class="hint">${this._t("editor_top_consumers_usage_hint")}</div>
+          <ha-form
+            .hass=${this.hass}
+            .data=${{ ...Object.fromEntries(USAGE_FIELDS.map((field) => [field, config[field]])), currency: this._shownCurrency() }}
+            .schema=${[...sensorFields(USAGE_FIELDS), { name: "currency", selector: { text: {} } }]}
+            .computeLabel=${this._computeLabel}
+            @value-changed=${this._usageChanged}
+          ></ha-form>
+          ${devices.length
+            ? html`
+                <div class="hint">${this._t("editor_top_consumers_usage_devices_hint")}</div>
+                ${devices.map((entry, index) => entry.entity === config.power_entity ? nothing : this._renderDeviceEnergy(entry, index))}
+              `
+            : nothing}
+        </div>
+      </ha-expansion-panel>
+    `;
   }
 
   private _valueChanged(ev: CustomEvent): void {
@@ -592,6 +689,8 @@ export class M3TopConsumersCardEditor extends LitElement implements LovelaceCard
             ${live ? html`<div class="hint">${this._t("editor_top_consumers_live_hint")}</div>` : nothing}
           </div>
         </ha-expansion-panel>
+
+        ${live && this._config.look !== "classic" ? this._renderUsage() : nothing}
 
         <ha-expansion-panel outlined .header=${this._t("editor_content")}>
           <ha-icon slot="leading-icon" icon="mdi:text-short"></ha-icon>
@@ -727,6 +826,23 @@ export class M3TopConsumersCardEditor extends LitElement implements LovelaceCard
     editorStyles,
     notifyStyles,
     css`
+      .device-energy {
+        border: 1px solid var(--divider-color);
+        border-radius: 12px;
+        padding: 0 12px;
+      }
+
+      .device-energy[open] {
+        padding-bottom: 12px;
+      }
+
+      .device-energy summary {
+        padding: 12px 0;
+        font-weight: 600;
+        cursor: pointer;
+        overflow-wrap: anywhere;
+      }
+
       .hint.blocked {
         color: var(--warning-color, #ff9800);
       }
