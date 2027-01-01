@@ -216,3 +216,79 @@ describe("Live as a mosaic", () => {
     expect(values).toContain("mdi:heat-pump");
   });
 });
+
+describe("Today and Month tabs", () => {
+  const sensor = (id: string, state: string, unit: string, name?: string) =>
+    [id, { entity_id: id, state, attributes: { unit_of_measurement: unit, friendly_name: name }, last_changed: "", last_updated: "" }] as const;
+  const HOME = { today_cost: "sensor.c1", today_energy: "sensor.c2", month_cost: "sensor.c3", month_energy: "sensor.c4" };
+
+  /** Two circuits of an energy monitor, each a device with its own energy sensors. */
+  async function home(options: Partial<M3TopConsumersCardConfig> = HOME, cost = "143.49") {
+    const { card, requests } = await setup("sensor.meter");
+    const circuit = (key: string, name: string, watts: string, day: string, month: string) => [
+      sensor(`sensor.${key}_power_minute_average`, watts, "W", `${name} Power Minute Average`),
+      sensor(`sensor.${key}_energy_today`, day, "kWh", `${name} Energy Today`),
+      sensor(`sensor.${key}_energy_this_month`, month, "kWh", `${name} Energy This Month`),
+    ];
+    const circuits = [...circuit("truck", "Truck", "0", "0", "315.96"), ...circuit("dryer", "Dryer", "2000", "2", "61")];
+    card.hass = {
+      ...card.hass!,
+      states: Object.fromEntries([
+        ...circuits,
+        sensor("sensor.c1", "1.09", "$"), sensor("sensor.c2", "8.76", "kWh"), sensor("sensor.c3", cost, "$"), sensor("sensor.c4", "1147.92", "kWh"),
+      ]),
+      entities: Object.fromEntries(circuits.map(([id]) => [id, { device_id: id.split("_")[0] }])),
+    } as unknown as HomeAssistant;
+    card.setPeriod("live", {
+      power_entities: [{ entity: "sensor.truck_power_minute_average" }, { entity: "sensor.dryer_power_minute_average" }],
+      ...options,
+    });
+    const open = (tab: string) => { (card as unknown as { _tab: string })._tab = tab; return card.renderedValues(); };
+    return { card, requests, open };
+  }
+
+  it("keeps the header while no whole-home sensor is set", async () => {
+    const { card } = await home({});
+    expect(card.renderedValues()).toContain("1 drawing power now");
+    expect(card.renderedValues()).not.toContain("Now");
+  });
+
+  it("opens on Now, with what each period cost and what the power costs per hour", async () => {
+    const { card, requests } = await home();
+    const values = card.renderedValues();
+    for (const text of ["Now", "$0.25/hour", "Today", "$1.09", "8.76 kWh", "Month", "$143.49", "1,148 kWh"]) expect(values).toContain(text);
+    expect(values).toContain("Dryer");
+    expect(values).not.toContain("Truck");
+    expect(requests).toHaveLength(0);
+  });
+
+  it("turns the tiles into what each device cost in the period", async () => {
+    const { open } = await home();
+    const month = open("month");
+    expect(month).toContain("Truck, 28% of the house, $39.50");
+    expect(month).toContain("Dryer, 5% of the house, $7.63");
+    expect(month).toContain("Untracked, 67% of the house, $96.37");
+    const today = open("today");
+    expect(today).toContain("Dryer, 23% of the house, $0.25");
+    expect(today).not.toContain("Truck");
+  });
+
+  it("shows energy while there is no cost to price it with", async () => {
+    const { open } = await home({ month_energy: "sensor.c4" });
+    const month = open("month");
+    expect(month).toContain("Truck, 28% of the house, 316 kWh");
+    expect(month).not.toContain("Today");
+    expect((await home(HOME, "unavailable")).open("month")).toContain("—");
+  });
+
+  it("redraws for the sensors it found by itself", async () => {
+    const { card } = await home();
+    const before = card.hass!;
+    const change = (id: string) => {
+      card.hass = { ...before, states: { ...before.states, [id]: { ...before.states[id], state: "9" } } };
+      return (card as unknown as { shouldUpdate(c: Map<string, unknown>): boolean }).shouldUpdate(new Map([["hass", before]]));
+    };
+    expect(change("sensor.truck_energy_this_month")).toBe(true);
+    expect(change("sensor.c1")).toBe(true);
+  });
+});

@@ -30,6 +30,8 @@ export interface HomeAssistant {
       temperature: string;
       [key: string]: string;
     };
+    /** ISO 4217 code set under Settings > System > General, e.g. "USD". */
+    currency?: string;
     /** IANA zone the Home Assistant instance runs in, e.g. "Europe/Berlin". */
     time_zone?: string;
     /** Integrations currently loaded, e.g. "conversation". Optional because an
@@ -704,6 +706,13 @@ export interface TopConsumerEntityConfig {
   color?: string;
 }
 
+/** A device in `power_entities`, with its energy for the Today and Month tabs. */
+export interface TopConsumerPowerEntityConfig extends TopConsumerEntityConfig {
+  /** Without these, the card looks for them on the power sensor's own device. */
+  today_energy?: string;
+  month_energy?: string;
+}
+
 export type TopConsumersUnitMode = "energy" | "cost";
 
 export interface M3TopConsumersCardConfig extends PricingConfig, NotifyConfigBase, DetailModeConfig {
@@ -717,7 +726,12 @@ export interface M3TopConsumersCardConfig extends PricingConfig, NotifyConfigBas
   entities?: TopConsumerEntityConfig[];
   period?: TopConsumersPeriod;
   power_entity?: string;
-  power_entities?: TopConsumerEntityConfig[];
+  power_entities?: TopConsumerPowerEntityConfig[];
+  /** Whole-home sensors. Setting any of them adds the Today or Month tab to the mosaic. */
+  today_cost?: string;
+  today_energy?: string;
+  month_cost?: string;
+  month_energy?: string;
   top_count?: number;
   rest_mode?: TopConsumersRestMode;
   /** Only for `period: live`. Default `mosaic`. */
