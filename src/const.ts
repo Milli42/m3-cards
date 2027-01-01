@@ -1083,11 +1083,13 @@ export const CAMERA_COLOR = "#5b9bf0";
 export const CAMERA_COLOR_MOTION = "#ffb84d";
 export const CAMERA_ASPECT = "16 / 9";
 /** How long the shutter takes to close or open. */
-export const CAMERA_SHUTTER_MS = 360;
+export const CAMERA_SHUTTER_MS = 240;
 /** A press longer than this is a hold. The same as in the WebRTC Camera card. */
 export const CAMERA_HOLD_MS = 400;
 /** How often the card looks whether a feed still moves. */
 export const CAMERA_LOOK_MS = 500;
+/** And how often while it waits for the first picture. */
+export const CAMERA_FIRST_LOOK_MS = 50;
 /** No new picture for this long: reconnecting. And for this long: no signal. */
 export const CAMERA_STALL_MS = 5000;
 export const CAMERA_LOST_MS = 20000;
