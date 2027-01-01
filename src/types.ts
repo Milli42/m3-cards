@@ -1324,7 +1324,7 @@ export interface VehicleAlertConfig {
 }
 
 /** The blocks under the header, in the order they are drawn. */
-export type VehicleBlock = "energy" | "alerts" | "chips" | "actions" | "footer";
+export type VehicleBlock = "energy" | "strip" | "alerts" | "chips" | "actions" | "footer";
 
 export type VehicleDrive = "ev" | "fuel" | "hybrid";
 
@@ -1349,6 +1349,10 @@ export interface M3VehicleCardConfig extends NotifyConfigBase, DetailModeConfig 
   location?: VehicleSlot;
   /** Says the car is on the move: ignition, gear, a binary_sensor, or a speed above 0. */
   driving?: VehicleSlot;
+  /** The 12 V battery, in % or volts. `warn_below` sets when it counts as low (default 40 %). */
+  battery_12v?: VehicleSlot;
+  /** Distance driven, in the sensor's own unit. */
+  odometer?: VehicleSlot;
   /** When the car last reported. Default: the battery or fuel entity's last report. */
   last_updated?: VehicleSlot;
   /** After this many minutes without a report the footer warns. 0/unset = never. */
@@ -1364,7 +1368,7 @@ export interface M3VehicleCardConfig extends NotifyConfigBase, DetailModeConfig 
 
   /** Folding: the lock pill (or the round chevron without one) folds the card. */
   collapsible?: boolean;
-  /** What the fold takes. Default: chips, actions and footer. Alerts always stay. */
+  /** What the fold takes. Default: strip, chips, actions and footer. Alerts always stay. */
   collapse_blocks?: VehicleBlock[];
   default_collapsed?: boolean;
   collapse_state_entity?: string;

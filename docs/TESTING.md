@@ -1373,6 +1373,7 @@ Mit einem harmlosen `input_boolean` testen.
 | Pickup, lädt / fährt | Lade-Entität an, dann `driving` an | Strom läuft durchs Kabel, danach drehen die Räder; bei „Bewegung reduzieren“ steht alles still |
 | Pickup, Schloss | Schloss antippen | Verriegelt sofort, fragt vor dem Entriegeln nach |
 | Pickup, Statuszeile | Warnung auslösen, dann Türsensor `unavailable` | Warnung ersetzt die Statuszeile; „Alles in Ordnung“ erscheint nur, wenn alle Sensoren antworten |
+| 12-V-Batterie, Kilometerstand | `battery_12v` und `odometer` setzen, 12 V auf 34 %, Kilometerstand um 1 erhöhen | Leiste unter dem Pickup, Anzeige in eigener Farbe, „12-V-Batterie schwach“ in der Statuszeile, letzte Ziffer rollt; Antippen öffnet die Details |
 | Klassisch, geparkt | `look: classic`, Ladestand, Reichweite, Schloss | Ladestand eine Zeile, Reichweite, Schloss-Pille |
 | Klassisch, lädt | Lade-Entität auf laden | Ladestand wird Hero über der Welle, Limit am Track markiert, „11 kW · voll um 18:40“ nur mit gemeldetem Ende oder `capacity_kwh` |
 | Hybrid / Verbrenner | Tank und ggf. Akku | Beide Werte korrekt beschriftet, kein Ladezustand beim Verbrenner |

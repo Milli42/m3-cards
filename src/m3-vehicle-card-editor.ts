@@ -38,7 +38,7 @@ import {
 } from "./shared/appearance-editor";
 
 /** The blocks the fold can take; alerts always stay. */
-const FOLDABLE: readonly VehicleBlock[] = ["energy", "chips", "actions", "footer"];
+const FOLDABLE: readonly VehicleBlock[] = ["energy", "strip", "chips", "actions", "footer"];
 
 /** One energy or status slot in the editor: its config key, label and picker. */
 interface SlotField {
@@ -68,6 +68,8 @@ const STATUS: SlotField[] = [
   { key: "lock", label: "editor_vehicle_lock", selector: { entity: { filter: [{ domain: "lock" }, { domain: "binary_sensor", device_class: "lock" }] } } },
   { key: "location", label: "editor_vehicle_location", selector: { entity: { filter: [{ domain: "device_tracker" }, { domain: "person" }, { domain: "sensor" }] } } },
   { key: "driving", label: "editor_vehicle_driving", selector: { entity: { filter: [{ domain: "binary_sensor" }, { domain: "sensor" }] } } },
+  { key: "battery_12v", label: "editor_vehicle_12v", selector: NUMERIC },
+  { key: "odometer", label: "editor_vehicle_odometer", selector: NUMERIC },
   { key: "last_updated", label: "editor_vehicle_last_updated", selector: { entity: {} } },
 ];
 

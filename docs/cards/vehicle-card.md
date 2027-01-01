@@ -25,6 +25,11 @@ then the charging power and time left, a low battery, or that all is good. Your
 actions sit beside it as round buttons. Tap the lock to lock the truck;
 unlocking asks first.
 
+**The dash strip.** Map `battery_12v` or `odometer` and a slim strip appears
+under the truck: the 12V battery as a small gauge in its own color, and the
+distance driven as digits that roll like an odometer's. Tap either for its
+details. At 40 % or less the 12V battery counts as low, and the line says so.
+
 **The classic look.** `look: classic` brings back the bar and the wave, and
 `fuel` and `hybrid` always use it. Parked, the charge is one line: a figure, a
 bar and the range. Charging, it becomes the hero — a large figure over the suite's
@@ -117,6 +122,8 @@ energy:
   charge_limit: number.truck_charge_limit
   capacity_kwh: 131
 driving: sensor.truck_ignition
+battery_12v: sensor.truck_12v_battery
+odometer: sensor.truck_odometer
 lock: lock.truck
 location: device_tracker.truck
 actions:
@@ -208,6 +215,23 @@ A slot object takes `entity`, `template`, `attribute`, `name`, `icon`, `unit`,
 - **"Driving"** needs the `driving` slot. It reads an ignition or a gear
   (`on`, `run`, `drive`, `reverse`), a binary_sensor, or a speed above 0.
 
+### 12V battery and odometer
+
+The strip works in both looks and for every `drive`. Set your own limit for the
+12V battery with `warn_below`. A sensor in volts shows its value without a
+gauge, and counts as low only if you set `warn_below`.
+
+```yaml
+battery_12v:
+  entity: sensor.truck_12v_battery
+  warn_below: 50
+odometer: sensor.truck_odometer
+```
+
+On the truck a low 12V battery takes the line unless an alert of yours holds it
+or the truck is charging, which tops up the 12V battery too. If you set a
+`layout` of your own, add `strip` to it.
+
 ### Alerts
 
 On the truck the first active alert takes the line beside the buttons, and any
@@ -259,8 +283,8 @@ shows it. `visible` takes the same conditions as an alert.
 `collapsible: true` folds the card to its header and charge. On the truck the
 round chevron folds it, because the lock button locks. In the classic look, with a lock, the
 lock pill is the fold button (with its chevron); without one, the round
-chevron is. `collapse_blocks` names what folds (default: chips, actions,
-footer); alerts always stay. `default_collapsed`, `collapse_memory` and
+chevron is. `collapse_blocks` names what folds (default: strip, chips,
+actions, footer); alerts always stay. `default_collapsed`, `collapse_memory` and
 `collapse_state_entity` work as on the other folding cards.
 
 ### Notifications
@@ -291,13 +315,15 @@ trigger on.
 | `lock` | – | A lock, or a binary_sensor of class lock (on = unlocked) |
 | `location` | – | device_tracker, person or a sensor naming the place |
 | `driving` | – | Ignition, gear, a binary_sensor, or a speed (above 0 = driving) |
+| `battery_12v` | – | 12V battery in % or volts; `warn_below` sets when it is low (default 40 %) |
+| `odometer` | – | Distance driven, in the sensor's unit |
 | `last_updated` | battery's last report | A timestamp of your own for the footer |
 | `stale_after_minutes` | `0` (never) | After this long without a report the footer warns |
 | `chips` | – | The suite's chips, plus `warn_below` / `warn_above` per chip |
 | `chip_style` | `pill` | `pill` or `tile` |
 | `actions` | – | Buttons — see above |
 | `alerts` | – | Conditional rows — see above |
-| `layout` | `[energy, alerts, chips, actions, footer]` | Order and visibility of the blocks. The truck draws the footer only if you set a layout that lists it |
+| `layout` | `[energy, strip, alerts, chips, actions, footer]` | Order and visibility of the blocks. The truck draws the footer only if you set a layout that lists it |
 | `tap_action` | more-info of the battery | Header tap |
 | `collapsible`, `collapse_blocks`, `default_collapsed`, `collapse_memory`, `collapse_state_entity` | – | Folding |
 | `accent_color` | by charge (truck), green (classic) | A fixed color instead |
