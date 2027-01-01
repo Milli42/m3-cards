@@ -58,6 +58,7 @@ export * from "./m3-router-card";
 export * from "./m3-router-diagnostics-card";
 export * from "./m3-remote-card";
 export * from "./m3-vehicle-card";
+export * from "./m3-unraid-card";
 export * from "./m3-multi-graph-card";
 export * from "./m3-detail-card";
 export * from "./m3-alarm-card";

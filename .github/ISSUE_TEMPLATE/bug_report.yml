@@ -62,6 +62,7 @@ body:
         - Time (m3-time-card)
         - Todo (m3-todo-card)
         - Top Consumers (m3-top-consumers-card)
+        - Unraid (m3-unraid-card)
         - Updates (m3-updates-card)
         - Vacuum (m3-vacuum-card)
         - Vacuum maintenance (m3-vacuum-maintenance-card)

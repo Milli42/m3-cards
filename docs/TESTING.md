@@ -411,6 +411,16 @@ implementiert sind. Ein Fehlschlag hier betrifft potenziell alle Karten gleichze
 |---|---|---|
 | Reines Rendering | Karte platzieren | Rendert ohne `hass`-Zustand, keine Konsolenfehler |
 
+## M3 Unraid Card
+
+| Test | Schritte | Erwartung |
+|---|---|---|
+| Temperaturfarben | CPU, NVMe oder Festplatte über den Grenzwert setzen | Teil wird orange, dann rot; die Kopfzeile nennt es mit Temperatur |
+| Paritätsprüfung starten | „Start check" antippen, Rückfrage ablehnen, dann annehmen | Erst passiert nichts; danach „Starting", bis der Status „läuft" meldet |
+| Paritätsprüfung läuft | Status auf „running", Fortschritt 64 | Violetter Ring bei 64 %, Daten laufen zwischen den Laufwerken, Knopf heißt „Stop check" |
+| Nicht erreichbar | Alle Entitäten auf `unavailable` | „No signal", Striche statt Zahlen, kein Knopf |
+| Teilbelegung | NVMe oder Festplatte weglassen | Die übrigen Teile füllen die Platine, keine Lücke |
+
 ## M3 Supply Card
 
 | Test | Schritte | Erwartung |
