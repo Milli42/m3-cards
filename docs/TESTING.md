@@ -251,6 +251,10 @@ implementiert sind. Ein Fehlschlag hier betrifft potenziell alle Karten gleichze
 | Zeiträume | `today`/`yesterday`/`week`/`month` durchklicken | Ranking und Summen aktualisieren sich korrekt pro Zeitraum |
 | Live-Leistung | `period: live` wählen, W- und kW-Sensoren konfigurieren und Last ändern | Sortierung und farbige Anzeige aktualisieren sich ohne Recorder-Anfrage |
 | Live-Gesamtleistung | `power_entity` konfigurieren, entfernen oder auf `unavailable` setzen | Restleistung nur bei gültiger Messung; sonst Anteile der erfassten Geräte mit passender Beschriftung |
+| Mosaik, Größe und Farbe | `period: live`, große Last ein- und ausschalten | Kacheln gleiten an ihren neuen Platz, Farbe läuft von Türkis nach Rot; bei kleinen Schwankungen ändert sich nur die Zahl |
+| Mosaik, Antippen | Kachel antippen, dann nochmal | Zuerst steht der Anteil im Kopf (8 s), beim zweiten Mal öffnen sich die Details |
+| Mosaik, aufgeklappt | Kopf oder „N weitere“ antippen | Liste mit den übrigen Geräten und allen, deren Kachel keinen Namen zeigt |
+| Mosaik, Handy | 382 und 393 px Breite, hell und dunkel, „Bewegung reduzieren“ | Nichts läuft über, jede Kachel ist lesbar und antippbar; ohne Bewegung steht alles still |
 | `rest_mode: "collapse"` | Mehr Geräte als `top_count` | „N weitere“-Button mit FLIP-Animation beim Auf-/Zuklappen |
 | `unit_mode: "cost"` | Mit `price_source` konfiguriert | Ranking sortiert nach Kosten statt kWh, Währungsformat korrekt |
 | `name_strip` | Entitätsnamen mit Suffix wie „ Steckdose“ | Suffix wird im Zeilennamen entfernt |

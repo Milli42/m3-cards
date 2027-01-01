@@ -1764,15 +1764,30 @@ top_count: 7
 
 ### Live power
 
-Choose **Live** in the period picker to rank devices by current power. The card
-starts with only the header, live total, and a colored bar showing device shares.
-Select the header to see the top three active devices (or the configured
-`top_count`), then select the overflow row to show the remaining devices above
-0 W. Select the header again to return to the compact view. Add a whole-home
-consumption sensor to show its current reading and the untracked remainder.
-Without one, the bar shows the mix of tracked devices only. If a whole-home
-reading is unavailable or lower than the device sum, the card explains why
-it is using tracked power for device shares instead.
+<img src="docs/images/top-consumers-live.png" alt="Top Consumers Card in Live mode — a quiet evening, the truck and the dryer running, and all devices opened" width="440">
+
+Choose **Live** in the period picker to see what is drawing power right now.
+Every device is a tile whose size and color follow its power: teal for a
+trickle, then green, yellow and orange, up to red for a big load. The five
+largest get a tile of their own and the others share one. A sheen crosses each
+tile, faster the more power it draws.
+
+- **Tap a tile** to see its share in the header. Tap it again for its details.
+- **Tap the header** or the tile with the others to list the rest, and any
+  device whose tile is too small for its name.
+- Tile sizes are softened, so small loads stay visible next to a charging car.
+  The numbers are exact. Readings change at once, but tiles only move once the
+  power has changed by about 12%.
+- Add a whole-home consumption sensor to show its reading as the total and the
+  untracked remainder as a tile. Without one, the total and the shares cover
+  the tracked devices only. If the whole-home reading is unavailable or lower
+  than the device sum, the opened card says so.
+- Devices without an icon get one guessed from their name. Set `icon`, `name`
+  or `color` per device to choose your own.
+
+**The classic look.** `look: classic` brings back the total with one segmented
+bar. Select the header to see the top three active devices (or the configured
+`top_count`), then the overflow row for the others.
 
 ```yaml
 type: custom:m3-top-consumers-card
@@ -1786,9 +1801,7 @@ power_entities:
 ```
 
 Use power sensors in W or kW, not energy meters in kWh. Off, unavailable,
-and negative device readings do not appear in the ranking. The gauge includes
-all active devices, even if some rows are collapsed or hidden. The card updates
-as Home Assistant receives new readings; it does not query Recorder in Live
+and negative device readings do not appear. The card updates as Home Assistant receives new readings; it does not query Recorder in Live
 mode. `source`, `entities`, and cost settings apply only to historical periods.
 
 ### Ranking, overflow row, name cleanup
@@ -1797,10 +1810,13 @@ mode. `source`, `entities`, and cost settings apply only to historical periods.
   shown as full rows with share bars.
 - All remaining devices land, depending on `rest_mode`, in a collapsible
   overflow row (`collapse`, default), are omitted entirely (`hide`), or
-  are also shown as full rows (`show_all`). In Live mode, `show_all` uses full
-  rows after you open the overflow; it does not skip the compact view.
+  are also shown as full rows (`show_all`). In the classic Live look, `show_all`
+  uses full rows after you open the overflow. In the mosaic, `hide` leaves the
+  others out and the other two behave the same.
 - `name_strip` removes regex/text patterns from entity names (default:
-  `^Plug \d+ - ` and ` Energy$`); overridable per device via `name` in
+  `^Plug \d+ - ` and ` Energy$`, and in Live mode also what energy monitors
+  such as the Emporia Vue append, ` Power Minute Average$` and ` Power$`);
+  overridable per device via `name` in
   `entities` (an override disables cleanup for that device).
 - Device colors are assigned cyclically from `palette` (default: 8 tones
   from the project's color system), fixed per device via `color`.
@@ -1835,16 +1851,17 @@ overflow row appear in `currency`.
 | `period` | `live` \| `today` \| `yesterday` \| `week` \| `month` | `today` | Live power or historical time range |
 | `power_entity` | string | – | Optional whole-home power sensor for `period: live` |
 | `power_entities` | list | – | Device power sensors for `period: live` — `entity`, optionally `name`/`icon`/`color` |
-| `top_count` | number | `3` | Number of full rows before the overflow row |
+| `look` | `mosaic` \| `classic` | `mosaic` | How `period: live` is drawn |
+| `top_count` | number | `3` | Number of full rows before the overflow row (not in the mosaic) |
 | `rest_mode` | `collapse` \| `hide` \| `show_all` | `collapse` | Behavior for devices beyond `top_count` |
 | `name_strip` | string[] | see above | Regex/text patterns removed from entity names |
 | `unit_mode` | `energy` \| `cost` | `energy` | Rank by kWh or by cost |
 | `price_source` / `price_entity` / `price` / `price_unit` / `currency` | see M3 Cost Card | `energy_dashboard` | Only for `unit_mode: cost` |
 | `name` | string | "Top Consumers" | Displayed name |
-| `icon` | string | `mdi:trophy-outline` | Icon in the icon tile |
+| `icon` | string | `mdi:trophy-outline` | Icon in the icon tile (not in the mosaic) |
 | `subtitle` | string | "{period} · {n} devices" | Subtitle override |
-| `accent_color` | string | `#85b7eb`; `primary` on a card added from the card picker | Color of the header total |
-| `palette` | string[] | see above | Cyclically assigned device colors |
+| `accent_color` | string | `#85b7eb`; `primary` on a card added from the card picker | Color of the header total. The mosaic colors it by power instead |
+| `palette` | string[] | see above | Cyclically assigned device colors (not in the mosaic) |
 | `text_color` / `secondary_text_color` | string | theme default | Name / subtitle & percentage row |
 | `card_background` | string | glass/solid background | Card background |
 | `animation` | `auto` \| `on` \| `off` | `auto` | Reorder animation; `auto`/`on` respect `prefers-reduced-motion` |

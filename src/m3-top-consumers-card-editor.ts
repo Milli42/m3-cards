@@ -271,7 +271,17 @@ export class M3TopConsumersCardEditor extends LitElement implements LovelaceCard
   }
 
   private _contentSchema(): SchemaEntry[] {
+    const mosaic = this._config?.period === "live" && (this._config.look ?? "mosaic") === "mosaic";
     return [
+      {
+        name: "look",
+        selector: {
+          select: {
+            mode: "list",
+            options: (["mosaic", "classic"] as const).map((l) => ({ value: l, label: this._t(`editor_top_consumers_look_${l}`) })),
+          },
+        },
+      },
       { name: "name", selector: { text: {} } },
       { name: "icon", selector: { icon: {} } },
       { name: "subtitle", selector: { text: {} } },
@@ -301,7 +311,12 @@ export class M3TopConsumersCardEditor extends LitElement implements LovelaceCard
           },
         },
       },
-    ].filter((field) => this._config?.period !== "live" || field.name !== "unit_mode");
+    ].filter(({ name }) => {
+      if (this._config?.period !== "live") return name !== "look";
+      if (name === "unit_mode") return false;
+      // The mosaic has no icon and always shows its five largest tiles.
+      return !mosaic || (name !== "icon" && name !== "top_count");
+    });
   }
 
   private _priceSchema(): SchemaEntry[] {
@@ -385,6 +400,7 @@ export class M3TopConsumersCardEditor extends LitElement implements LovelaceCard
       name: "editor_name",
       icon: "editor_icon",
       subtitle: "editor_energy_subtitle",
+      look: "editor_top_consumers_look",
       top_count: "editor_top_consumers_top_count",
       rest_mode: "editor_top_consumers_rest_mode",
       unit_mode: "editor_top_consumers_unit_mode",
@@ -460,6 +476,7 @@ export class M3TopConsumersCardEditor extends LitElement implements LovelaceCard
       this._config = { ...this._config, ...rest, entities };
     } else {
       this._config = { ...this._config, ...value };
+      if (this._config?.look === "mosaic") delete this._config.look;
     }
     fireEvent(this, "config-changed", { config: this._config });
   }
@@ -540,6 +557,7 @@ export class M3TopConsumersCardEditor extends LitElement implements LovelaceCard
       name: this._config.name,
       icon: this._config.icon,
       subtitle: this._config.subtitle,
+      ...(live ? { look: this._config.look ?? "mosaic" } : {}),
       unit_mode: this._config.unit_mode ?? "energy",
       top_count: this._config.top_count ?? DEFAULT_TOP_CONSUMERS_COUNT,
       rest_mode: this._config.rest_mode ?? "collapse",
