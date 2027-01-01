@@ -49,8 +49,8 @@ Versionierung folgt [SemVer](https://semver.org/lang/de/).
 - **Camera** is a new card: cameras behind buttons, where each button opens one
   or more and only those are loaded. A shutter closes and opens between them, a
   second camera sits in the corner until you tap it, and pan, tilt and zoom stay
-  hidden until you need them. It shows the pictures through the WebRTC Camera
-  integration and takes that card's options as they are.
+  hidden until you need them. It also takes the options of a WebRTC Camera card
+  as they are.
 - **Unraid** is a new card: one server drawn as its own hardware, with CPU, RAM,
   up to two NVMe drives, the main hard drive and the parity drive each showing
   their usage, free space and temperature. Colors follow the heat, the card
@@ -72,6 +72,12 @@ Versionierung folgt [SemVer](https://semver.org/lang/de/).
 
 ### Fixed
 
+- **Camera** plays any camera entity through Home Assistant's own player. Until
+  now every camera needed the WebRTC Camera integration, and without it the card
+  stayed dark. That integration is only needed for a go2rtc stream name or an
+  option of its own.
+- **Camera** finds the pan, tilt and zoom buttons on the camera's device, such as
+  those of a Reolink camera, and says in the picture why a camera does not load.
 - **Blinds Overview** no longer moves a blind when you let go after holding a
   tile and the popup's slider has opened under your finger.
 - **Lights Overview** no longer toggles a light when you scroll the dashboard

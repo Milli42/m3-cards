@@ -10,7 +10,7 @@ import {
   renderAppearanceSection,
   type AppearanceState,
 } from "./shared/appearance-editor";
-import { cameraName } from "./shared/camera";
+import { cameraName, cameraPtz } from "./shared/camera";
 import { colorRow, editorStyles, fireEvent, type SchemaEntry } from "./shared/editor-helpers";
 import { moveChip } from "./shared/info-chips-editor";
 import { radiusLabelMap } from "./shared/radius-editor";
@@ -138,7 +138,7 @@ export class M3CameraCardEditor extends LitElement implements LovelaceCardEditor
   }
 
   private _renderPtz(camera: CameraConfig, group: number, index: number) {
-    const ptz = camera.ptz ?? {};
+    const ptz = cameraPtz(camera, this.hass) ?? {};
     // A block copied from a WebRTC Camera card has no place in entity fields.
     const yaml = Object.keys(ptz).some((key) => key === "service" || /^(service|data)_/.test(key));
     return html`<ha-expansion-panel outlined .header=${this._t("editor_camera_ptz")}>

@@ -41,12 +41,35 @@ export function cameraGroups(config: M3CameraCardConfig | undefined, hass?: Home
       .map((c): CameraConfig => (typeof c === "string" ? { entity: c } : (c ?? {})))
       .filter((c) => c.entity || c.url);
     if (!cameras.length) return [];
-    return [{ name: group.name || cameraName(cameras[0], hass), icon: group.icon || "mdi:cctv", cameras }];
+    return [
+      {
+        name: group.name || cameraName(cameras[0], hass),
+        icon: group.icon || "mdi:cctv",
+        cameras,
+      },
+    ];
   });
 }
 
-/** Keys this card draws itself. Everything else goes to the player unchanged. */
-const OWN_KEYS = new Set(["name", "motion", "ptz", "shortcuts", "snapshot", "title", "ui", "style", "type"]);
+/** Home Assistant's own player, or the WebRTC Camera card. */
+export type CameraPlayer = "ha" | "webrtc";
+
+/** Options that mean the same with either player. */
+const SHARED_KEYS = new Set(["entity", "name", "motion", "ptz", "shortcuts", "snapshot", "poster", "muted", "player"]);
+
+/**
+ * Who plays a camera. Home Assistant plays every camera entity without anything
+ * to install. A stream address, and any option only the WebRTC Camera card
+ * knows, needs that card.
+ */
+export function cameraPlayer(camera: CameraConfig): CameraPlayer {
+  if (!camera.entity) return "webrtc";
+  if (camera.player === "ha" || camera.player === "webrtc") return camera.player;
+  return Object.keys(camera).every((key) => SHARED_KEYS.has(key)) ? "ha" : "webrtc";
+}
+
+/** Keys this card draws itself. Everything else goes to the WebRTC Camera card unchanged. */
+const OWN_KEYS = new Set(["name", "motion", "ptz", "shortcuts", "snapshot", "title", "ui", "style", "type", "player"]);
 
 /** What the WebRTC Camera card is given: the camera's options, with its own controls off. */
 export function playerConfig(camera: CameraConfig, fit: "cover" | "contain" = "cover"): Record<string, unknown> {
@@ -71,7 +94,13 @@ function webrtcCall(ptz: CameraPtzConfig, path: string): ServiceCall | undefined
   const service = own ?? (values[`data_${path}`] ? ptz.service : undefined);
   if (typeof service !== "string") return undefined;
   const [domain, name] = service.split(".");
-  return domain && name ? { domain, service: name, data: (values[`data_${path}`] as Record<string, unknown>) ?? {} } : undefined;
+  return domain && name
+    ? {
+        domain,
+        service: name,
+        data: (values[`data_${path}`] as Record<string, unknown>) ?? {},
+      }
+    : undefined;
 }
 
 function entityCall(entity: string | undefined): ServiceCall | undefined {
@@ -86,14 +115,89 @@ const entityOf = (ptz: CameraPtzConfig, name: string): string | undefined => {
   return typeof value === "string" && value.includes(".") ? value : undefined;
 };
 
+/** What the Reolink integration calls the buttons of a camera. Others that name theirs alike work too. */
+const PTZ_KEYS: Record<string, PtzName | "stop" | "zoom"> = {
+  ptz_left: "left",
+  ptz_right: "right",
+  ptz_up: "up",
+  ptz_down: "down",
+  ptz_zoom_in: "zoom_in",
+  ptz_zoom_out: "zoom_out",
+  ptz_stop: "stop",
+  guard_go_to: "home",
+  zoom: "zoom",
+};
+
+interface RegistryEntry {
+  device_id?: string;
+  translation_key?: string;
+}
+
+// Looking through every entity is too much for each render, and the registry
+// object is a new one whenever anything in it changes.
+const found = new WeakMap<object, Map<string, CameraPtzConfig | undefined>>();
+
+function devicePtz(entity: string, entities: Record<string, unknown>): CameraPtzConfig | undefined {
+  const device = (entities[entity] as RegistryEntry | undefined)?.device_id;
+  if (!device) return undefined;
+  const ptz: Partial<Record<(typeof PTZ_KEYS)[string], string>> = {};
+  for (const [id, raw] of Object.entries(entities)) {
+    const entry = raw as RegistryEntry;
+    if (entry?.device_id !== device) continue;
+    const key = Object.keys(PTZ_KEYS).find((k) => entry.translation_key === k || (k !== "zoom" && id.endsWith(`_${k}`)));
+    if (key && id.startsWith(key === "zoom" ? "number." : "button.")) ptz[PTZ_KEYS[key]] = id;
+  }
+  // A stop button alone moves nothing.
+  return Object.keys(ptz).some((key) => key !== "stop") ? ptz : undefined;
+}
+
+/** The controls of a camera: those in the config, or else those on its device. */
+export function cameraPtz(camera: CameraConfig, hass: HomeAssistant | undefined): CameraPtzConfig | undefined {
+  if (camera.ptz === false) return undefined;
+  if (camera.ptz && Object.keys(camera.ptz).length) return camera.ptz;
+  const entities = hass?.entities;
+  if (!camera.entity || !entities) return undefined;
+  let known = found.get(entities);
+  if (!known) found.set(entities, (known = new Map()));
+  if (!known.has(camera.entity)) known.set(camera.entity, devicePtz(camera.entity, entities));
+  return known.get(camera.entity);
+}
+
+/** The slider a zoom goes by where the camera has no zoom buttons. */
+function zoomSlider(ptz: CameraPtzConfig, name: PtzName): string | undefined {
+  const slider = entityOf(ptz, "zoom");
+  return (name === "zoom_in" || name === "zoom_out") && !ptz[name] && slider?.startsWith("number.") ? slider : undefined;
+}
+
+/** One tap moves the slider by a tenth of its way. */
+function zoomCall(slider: string, name: PtzName, hass: HomeAssistant | undefined): ServiceCall[] {
+  const state = hass?.states[slider];
+  const [now, min, max] = [state?.state, state?.attributes.min, state?.attributes.max].map((v) => parseFloat(String(v)));
+  if (![now, min, max].every(Number.isFinite)) return [];
+  const step = Math.max(1, Math.round((max - min) / 10)) * (name === "zoom_in" ? 1 : -1);
+  return [
+    {
+      domain: "number",
+      service: "set_value",
+      data: {
+        entity_id: slider,
+        value: Math.min(max, Math.max(min, now + step)),
+      },
+    },
+  ];
+}
+
 /** Whether the camera can make this move. */
 export function canMove(ptz: CameraPtzConfig | undefined, name: PtzName): boolean {
   if (!ptz) return false;
+  if (zoomSlider(ptz, name)) return true;
   return !!entityCall(entityOf(ptz, name)) || ["", "start_", "end_", "long_"].some((p) => !!webrtcCall(ptz, p + name));
 }
 
 /** What to send when a button of the pad goes down. */
-export function pressCalls(ptz: CameraPtzConfig, name: PtzName): ServiceCall[] {
+export function pressCalls(ptz: CameraPtzConfig, name: PtzName, hass?: HomeAssistant): ServiceCall[] {
+  const slider = zoomSlider(ptz, name);
+  if (slider) return zoomCall(slider, name, hass);
   const entity = entityCall(entityOf(ptz, name));
   const call = entity ?? webrtcCall(ptz, `start_${name}`);
   return call ? [call] : [];
@@ -105,6 +209,7 @@ export function pressCalls(ptz: CameraPtzConfig, name: PtzName): ServiceCall[] {
  * hold and the plain action after a tap, as that card does.
  */
 export function releaseCalls(ptz: CameraPtzConfig, name: PtzName, heldMs: number): ServiceCall[] {
+  if (zoomSlider(ptz, name)) return [];
   if (entityCall(entityOf(ptz, name))) {
     const stop = name === "home" ? undefined : entityCall(entityOf(ptz, "stop"));
     return stop ? [stop] : [];
@@ -167,7 +272,9 @@ export function cameraEntities(config: M3CameraCardConfig | undefined): (string 
 
 /** "16:9", "4/3" or 1.5 as a CSS ratio. Anything else is 16:9. */
 export function aspectRatio(value: string | number | undefined): string {
-  const [w, h = 1] = String(value ?? "").split(/[:/]/).map(Number);
+  const [w, h = 1] = String(value ?? "")
+    .split(/[:/]/)
+    .map(Number);
   const ratio = w / h;
   return ratio >= 0.4 && ratio <= 4 ? `${w} / ${h}` : CAMERA_ASPECT;
 }

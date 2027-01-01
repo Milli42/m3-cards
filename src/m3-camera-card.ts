@@ -3,6 +3,7 @@ import { customElement, property, state } from "lit/decorators.js";
 import { repeat } from "lit/directives/repeat.js";
 import type {
   CameraConfig,
+  CameraPtzConfig,
   CameraShortcutConfig,
   HomeAssistant,
   LovelaceCard,
@@ -14,7 +15,6 @@ import {
   CAMERA_COLOR,
   CAMERA_COLOR_MOTION,
   CAMERA_LOOK_MS,
-  CAMERA_PLAYER_MS,
   CAMERA_SHUTTER_MS,
   CAMERA_TOAST_MS,
   CARD_VERSION,
@@ -29,21 +29,38 @@ import {
   cameraEntities,
   cameraGroups,
   cameraName,
+  cameraPlayer,
+  cameraPtz,
   canMove,
   feedHealth,
   hasMotion,
-  playerConfig,
   pressCalls,
   PTZ_MOVES,
   PTZ_ZOOMS,
   releaseCalls,
   videoSign,
   type CameraGroup,
+  type CameraPlayer,
   type FeedHealth,
   type FeedStatus,
   type PtzName,
   type ServiceCall,
 } from "./shared/camera";
+import {
+  closePlayer,
+  createPlayer,
+  fitPlayer,
+  isMuted,
+  loadPlayer,
+  playerDefined,
+  playerError,
+  playerImage,
+  playerVideo,
+  setMuted,
+  updatePlayer,
+  whenPlayerDefined,
+  type PlayerElement,
+} from "./shared/camera-player";
 import { buildCssVars, foregroundColor, foregroundOn, mixOnSurface, resolveCommonColors, resolveThemeColor } from "./shared/color-config";
 import { openEntityDetail } from "./shared/entity-detail";
 import { glassCardClass, glassCardStyles } from "./shared/glass-card";
@@ -56,23 +73,17 @@ console.info(
   "color: #5b9bf0; background: #222; font-weight: 700; border-radius: 0 4px 4px 0;",
 );
 
-const PLAYER = "webrtc-camera";
 const ACTIVE_TINT = 38;
 
-/** The WebRTC Camera card, as far as this card uses it. */
-interface PlayerElement extends HTMLElement {
-  hass?: HomeAssistant;
-  setConfig(config: Record<string, unknown>): void;
-  video?: HTMLVideoElement;
-  /** How long it stays connected after it leaves the page. */
-  DISCONNECT_TIMEOUT?: number;
-}
-
 interface Feed {
-  /** Place and player config. An edit that changes either needs a new player. */
+  /** Place, player and options. An edit that changes any of them needs a new player. */
   id: string;
   camera: CameraConfig;
+  /** An empty element while there is no player to show it. */
   player: PlayerElement;
+  kind: CameraPlayer;
+  /** Why there is no picture, where that is known. */
+  problem?: string;
   /** What to show until the first picture comes. */
   still?: string;
   /** Pictures counted so far, and the video they were counted on. */
@@ -118,7 +129,8 @@ export class M3CameraCard extends TemplatedCard(LitElement) implements LovelaceC
   /** Which camera of the button is the large one. */
   @state() private _main = 0;
   @state() private _controls = false;
-  @state() private _playerState: "loading" | "ready" | "missing" = "loading";
+  /** The players some camera has asked for so far. */
+  @state() private _players: Partial<Record<CameraPlayer, "loading" | "ready" | "missing">> = {};
   @state() private _toast?: { icon: string; text: string };
 
   /** The loaded cameras. Empty while the shutter is closed for good. */
@@ -127,13 +139,12 @@ export class M3CameraCard extends TemplatedCard(LitElement) implements LovelaceC
   private _started = false;
   /** The last picture of each camera, shown until it is live again. */
   private _stills = new Map<string, string>();
-  private _held?: { camera: CameraConfig; name: PtzName; since: number };
+  private _held?: { ptz: CameraPtzConfig; name: PtzName; since: number };
   private _onscreen = true;
   private _watcher?: IntersectionObserver;
   private _lookTimer?: ReturnType<typeof setInterval>;
   private _shutterTimer?: ReturnType<typeof setTimeout>;
   private _toastTimer?: ReturnType<typeof setTimeout>;
-  private _playerTimer?: ReturnType<typeof setTimeout>;
 
   public static async getConfigElement(): Promise<LovelaceCardEditor> {
     await import("./m3-camera-card-editor");
@@ -142,7 +153,10 @@ export class M3CameraCard extends TemplatedCard(LitElement) implements LovelaceC
 
   public static getStubConfig(hass?: HomeAssistant): M3CameraCardConfig {
     const entity = Object.keys(hass?.states ?? {}).find((id) => id.startsWith("camera."));
-    return { type: "custom:m3-camera-card", groups: entity ? [{ cameras: [{ entity }] }] : [] };
+    return {
+      type: "custom:m3-camera-card",
+      groups: entity ? [{ cameras: [{ entity }] }] : [],
+    };
   }
 
   public setConfig(config: M3CameraCardConfig): void {
@@ -166,7 +180,6 @@ export class M3CameraCard extends TemplatedCard(LitElement) implements LovelaceC
 
   public connectedCallback(): void {
     super.connectedCallback();
-    this._waitForPlayer();
     this._rest();
     this._lookTimer = setInterval(() => this._look(), CAMERA_LOOK_MS);
     document.addEventListener("visibilitychange", this._rest);
@@ -179,31 +192,15 @@ export class M3CameraCard extends TemplatedCard(LitElement) implements LovelaceC
     this._release();
     clearInterval(this._lookTimer);
     clearTimeout(this._toastTimer);
-    clearTimeout(this._playerTimer);
     this._toast = undefined;
     this._watcher?.disconnect();
     document.removeEventListener("visibilitychange", this._rest);
     if (this._next !== undefined) this._arrive(this._next);
   }
 
-  private _waitForPlayer(): void {
-    if (this._playerState === "ready") return;
-    if (customElements.get(PLAYER)) {
-      this._playerState = "ready";
-      return;
-    }
-    clearTimeout(this._playerTimer);
-    this._playerTimer = setTimeout(() => (this._playerState = "missing"), CAMERA_PLAYER_MS);
-    void customElements.whenDefined(PLAYER).then(() => {
-      clearTimeout(this._playerTimer);
-      this._playerState = "ready";
-    });
-  }
-
   protected shouldUpdate(changed: PropertyValues): boolean {
-    // The players sign their own requests and need every new hass, including
-    // those that are not worth a render here.
-    if (changed.has("hass")) for (const feed of this._feeds) feed.player.hass = this.hass;
+    // Including those that are not worth a render here.
+    if (changed.has("hass")) for (const feed of this._feeds) updatePlayer(feed.player, feed.camera, this.hass);
     return hassChangeMatters(changed, this.hass, cameraEntities(this._config));
   }
 
@@ -243,28 +240,66 @@ export class M3CameraCard extends TemplatedCard(LitElement) implements LovelaceC
     return cameraGroups(this._config, this.hass);
   }
 
+  /** Who plays this camera, and whether that player is there yet. */
+  private _playerFor(camera: CameraConfig): {
+    kind: CameraPlayer;
+    state: "loading" | "ready" | "missing";
+  } {
+    const kind = cameraPlayer(camera);
+    const state = this._players[kind] ?? this._load(kind, camera);
+    // Without the WebRTC Camera card an entity still has Home Assistant's player.
+    if (kind === "webrtc" && state === "missing" && camera.entity)
+      return {
+        kind: "ha",
+        state: this._players.ha ?? this._load("ha", camera),
+      };
+    return { kind, state };
+  }
+
+  private _load(kind: CameraPlayer, camera: CameraConfig): "loading" | "ready" {
+    const state = playerDefined(kind) ? "ready" : "loading";
+    const set = (now: "loading" | "ready" | "missing") => (this._players = { ...this._players, [kind]: now });
+    set(state);
+    if (state === "loading") {
+      void loadPlayer(kind, camera.entity).then((ready) => set(ready ? "ready" : "missing"));
+      // It may still come after the wait was given up.
+      void whenPlayerDefined(kind).then(() => set("ready"));
+    }
+    return state;
+  }
+
+  private get _fit(): "cover" | "contain" {
+    return this._config?.fit === "contain" ? "contain" : "cover";
+  }
+
   /** Makes the loaded players match the open button, and keeps those that fit. */
   private _syncFeeds(): void {
-    const group = this._loaded && this._playerState === "ready" && this.hass ? this._groups[this._group] : undefined;
+    const group = this._loaded && this.hass ? this._groups[this._group] : undefined;
     const before = this._feeds;
     this._feeds = (group?.cameras ?? []).map((camera, index): Feed => {
-      const config = playerConfig(camera, this._config?.fit);
-      const json = JSON.stringify(config);
-      const id = `${index}:${json}`;
+      const { kind, state } = this._playerFor(camera);
+      const { name: _name, motion: _motion, ptz: _ptz, shortcuts: _shortcuts, snapshot: _snapshot, ...options } = camera;
+      const id = `${index}:${kind}:${state}:${this._fit}:${JSON.stringify(options)}`;
       const kept = before.find((f) => f.id === id);
       if (kept) return Object.assign(kept, { camera });
-      const player = document.createElement(PLAYER) as PlayerElement;
-      player.setConfig(config);
-      player.hass = this.hass;
-      return { id, camera, player, still: this._still(camera), frames: 0, health: { at: Date.now(), seen: false }, status: "wait" };
+      const player = state === "ready" ? createPlayer(kind, camera, this._fit, this.hass!) : document.createElement("div");
+      const feed: Feed = {
+        id,
+        camera,
+        player,
+        kind,
+        still: this._still(camera),
+        frames: 0,
+        health: { at: Date.now(), seen: false },
+        status: "wait",
+      };
+      this._judge(feed);
+      return feed;
     });
     for (const feed of before) {
       if (this._feeds.includes(feed)) continue;
       this._keepStill(feed);
-      // The player stays connected for five seconds after it is taken off the
-      // page, in case it comes back. This one will not.
-      feed.player.DISCONNECT_TIMEOUT = 0;
-      feed.player.remove();
+      closePlayer(feed.player);
     }
     if (this._main >= this._feeds.length) this._main = 0;
   }
@@ -273,15 +308,45 @@ export class M3CameraCard extends TemplatedCard(LitElement) implements LovelaceC
     return camera.entity ?? camera.url ?? "";
   }
 
+  /** The picture on show, as something a canvas can draw. */
+  private _picture(feed: Feed):
+    | {
+        source: HTMLVideoElement | HTMLImageElement;
+        width: number;
+        height: number;
+      }
+    | undefined {
+    const video = playerVideo(feed.player);
+    if (video?.videoWidth)
+      return {
+        source: video,
+        width: video.videoWidth,
+        height: video.videoHeight,
+      };
+    const image = playerImage(feed.player);
+    return image?.naturalWidth
+      ? {
+          source: image,
+          width: image.naturalWidth,
+          height: image.naturalHeight,
+        }
+      : undefined;
+  }
+
+  private _draw(feed: Feed, width?: number): HTMLCanvasElement | undefined {
+    const picture = this._picture(feed);
+    if (!picture) return undefined;
+    const canvas = document.createElement("canvas");
+    canvas.width = width ?? picture.width;
+    canvas.height = Math.round((canvas.width * picture.height) / picture.width);
+    canvas.getContext("2d")?.drawImage(picture.source, 0, 0, canvas.width, canvas.height);
+    return canvas;
+  }
+
   private _keepStill(feed: Feed): void {
-    const video = feed.player.video;
-    if (!video?.videoWidth) return;
     try {
-      const canvas = document.createElement("canvas");
-      canvas.width = 480;
-      canvas.height = Math.round((480 * video.videoHeight) / video.videoWidth);
-      canvas.getContext("2d")?.drawImage(video, 0, 0, canvas.width, canvas.height);
-      this._stills.set(this._stillKey(feed.camera), canvas.toDataURL("image/jpeg", 0.6));
+      const still = this._draw(feed, 480)?.toDataURL("image/jpeg", 0.6);
+      if (still) this._stills.set(this._stillKey(feed.camera), still);
     } catch {
       // A video from another address cannot be copied. There is no still then.
     }
@@ -306,24 +371,48 @@ export class M3CameraCard extends TemplatedCard(LitElement) implements LovelaceC
     if (document.hidden || !this._onscreen) return this._rest();
     let changed = false;
     for (const feed of this._feeds) {
-      const seen = feed.health.seen;
+      const { status, problem, health } = feed;
       this._count(feed);
-      const { health, status } = feedHealth(feed.health, videoSign(feed.player.video, feed.frames), Date.now());
-      changed ||= status !== feed.status || health.seen !== seen;
-      feed.health = health;
-      feed.status = status;
+      fitPlayer(feed.player, this._fit);
+      this._judge(feed);
+      changed ||= status !== feed.status || problem !== feed.problem || health.seen !== feed.health.seen;
     }
     if (changed) this.requestUpdate();
   }
 
+  private _judge(feed: Feed): void {
+    // An endless image does not tell when a new picture came. It counts as
+    // live for as long as the player has it, which drops it on an error.
+    const sign = playerVideo(feed.player)
+      ? videoSign(playerVideo(feed.player), feed.frames)
+      : playerImage(feed.player)?.naturalWidth
+        ? Date.now()
+        : undefined;
+    const { health, status } = feedHealth(feed.health, sign, Date.now());
+    const fatal = this._fatal(feed);
+    feed.health = health;
+    feed.status = fatal && status !== "live" ? "lost" : status;
+    feed.problem = feed.status === "lost" ? (fatal ?? playerError(feed.player)) : undefined;
+  }
+
+  /** What no waiting will mend by itself. */
+  private _fatal({ camera, kind, player }: Feed): string | undefined {
+    if (this._players[kind] === "missing") return this._t(kind === "ha" ? "camera_no_ha" : "camera_no_webrtc");
+    if (kind !== "ha" || !camera.entity) return undefined;
+    const entity = this.hass?.states[camera.entity];
+    if (!entity) return this._t("camera_no_entity", { name: camera.entity });
+    if (entity.state === "unavailable") return this._t("camera_unavailable");
+    return playerError(player);
+  }
+
   /** Firefox reports no decoded pictures for a live stream, but it does announce each one. */
   private _count(feed: Feed): void {
-    const video = feed.player.video;
+    const video = playerVideo(feed.player);
     if (!video?.requestVideoFrameCallback || feed.counted === video) return;
     feed.counted = video;
     const next = (): void => {
       feed.frames++;
-      if (this._feeds.includes(feed)) video.requestVideoFrameCallback(next);
+      if (this._feeds.includes(feed) && feed.counted === video) video.requestVideoFrameCallback(next);
     };
     video.requestVideoFrameCallback(next);
   }
@@ -367,7 +456,7 @@ export class M3CameraCard extends TemplatedCard(LitElement) implements LovelaceC
   private _swap(index: number): void {
     this._release();
     // Only the large picture has a sound button, so sound stays with it.
-    for (const { player } of this._feeds) if (player.video) player.video.muted = true;
+    for (const { player } of this._feeds) setMuted(player, true);
     this._main = index;
     this._controls = false;
   }
@@ -382,15 +471,16 @@ export class M3CameraCard extends TemplatedCard(LitElement) implements LovelaceC
 
   private _press(camera: CameraConfig, name: PtzName): void {
     this._release();
-    if (!camera.ptz) return;
-    this._held = { camera, name, since: Date.now() };
-    this._send(pressCalls(camera.ptz, name));
+    const ptz = cameraPtz(camera, this.hass);
+    if (!ptz) return;
+    this._held = { ptz, name, since: Date.now() };
+    this._send(pressCalls(ptz, name, this.hass));
   }
 
   private _release = (): void => {
     const held = this._held;
     this._held = undefined;
-    if (held?.camera.ptz) this._send(releaseCalls(held.camera.ptz, held.name, Date.now() - held.since));
+    if (held) this._send(releaseCalls(held.ptz, held.name, Date.now() - held.since));
   };
 
   private _say(icon: string, key: TranslationKey): void {
@@ -416,18 +506,12 @@ export class M3CameraCard extends TemplatedCard(LitElement) implements LovelaceC
 
   /** Saves what the camera shows: through the share sheet on a phone, as a download elsewhere. */
   private async _savePicture(feed: Feed): Promise<boolean> {
-    const video = feed.player.video;
-    if (!video?.videoWidth && !video?.poster?.startsWith("data:image/jpeg")) throw new Error("no picture yet");
-    let blob: Blob | null;
-    if (video.videoWidth) {
-      const canvas = document.createElement("canvas");
-      canvas.width = video.videoWidth;
-      canvas.height = video.videoHeight;
-      canvas.getContext("2d")!.drawImage(video, 0, 0);
-      blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.92));
-    } else {
-      blob = await (await fetch(video.poster)).blob();
-    }
+    const canvas = this._draw(feed);
+    const poster = playerVideo(feed.player)?.poster;
+    if (!canvas && !poster?.startsWith("data:image/jpeg")) throw new Error("no picture yet");
+    const blob = canvas
+      ? await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.92))
+      : await (await fetch(poster!)).blob();
     if (!blob) throw new Error("no picture");
     const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
     const name = `${cameraName(feed.camera, this.hass).replace(/[^\p{L}\p{N}]+/gu, "-") || "camera"}-${stamp}.jpg`;
@@ -445,16 +529,15 @@ export class M3CameraCard extends TemplatedCard(LitElement) implements LovelaceC
   }
 
   private _toggleSound(feed: Feed): void {
-    const video = feed.player.video;
-    if (!video) return;
-    video.muted = !video.muted;
+    setMuted(feed.player, !isMuted(feed.player));
     this.requestUpdate();
   }
 
   private _fullscreen(feed: Feed): void {
-    const video = feed.player.video as (HTMLVideoElement & { webkitEnterFullscreen?: () => void }) | undefined;
+    const video = playerVideo(feed.player) as (HTMLVideoElement & { webkitEnterFullscreen?: () => void }) | undefined;
+    const target = feed.kind === "ha" ? (video ?? playerImage(feed.player) ?? feed.player) : feed.player;
     // An iPhone only lets a video go full screen, not the element around it.
-    if (document.fullscreenEnabled) void feed.player.requestFullscreen().catch(() => this._say("mdi:alert-circle-outline", "camera_failed"));
+    if (document.fullscreenEnabled) void target.requestFullscreen().catch(() => this._say("mdi:alert-circle-outline", "camera_failed"));
     else video?.webkitEnterFullscreen?.();
   }
 
@@ -475,7 +558,7 @@ export class M3CameraCard extends TemplatedCard(LitElement) implements LovelaceC
   }
 
   private _move(camera: CameraConfig, name: PtzName) {
-    if (!canMove(camera.ptz, name)) return nothing;
+    if (!canMove(cameraPtz(camera, this.hass), name)) return nothing;
     return html`<button
       class="round ${name}"
       aria-label=${this._t(`camera_${name}`)}
@@ -510,51 +593,52 @@ export class M3CameraCard extends TemplatedCard(LitElement) implements LovelaceC
       style=${large ? nothing : `--slot: ${slot}`}
     >
       <div class="player">${feed.player}</div>
-      ${feed.still
-        ? html`<img class="still" src=${feed.still} alt="" @error=${(e: Event) => ((e.target as HTMLElement).hidden = true)} />`
-        : nothing}
+      ${feed.still ? html`<img class="still" src=${feed.still} alt="" @error=${(e: Event) => ((e.target as HTMLElement).hidden = true)} />` : nothing}
+      ${large && feed.problem ? html`<div class="problem"><span class="glassy">${feed.problem}</span></div>` : nothing}
       <span class="tag glassy" role=${large ? "status" : nothing}
         ><i></i><span>${name}${feed.status === "lost" ? html` · ${word}` : html`<span class="sr">, ${word}</span>`}</span></span
       >
-      ${large
-        ? nothing
-        : html`<button class="swap" aria-label=${this._t("camera_swap", { name })} @click=${() => this._swap(index)}></button>`}
+      ${large ? nothing : html`<button class="swap" aria-label=${this._t("camera_swap", { name })} @click=${() => this._swap(index)}></button>`}
     </div>`;
   }
 
   private _renderControls(feed: Feed) {
     const { camera } = feed;
-    const moves = PTZ_MOVES.some((name) => canMove(camera.ptz, name));
-    const zooms = PTZ_ZOOMS.some((name) => canMove(camera.ptz, name));
+    const ptz = cameraPtz(camera, this.hass);
+    const moves = PTZ_MOVES.some((name) => canMove(ptz, name));
+    const zooms = PTZ_ZOOMS.some((name) => canMove(ptz, name));
     return html`<div class="move ${this._controls ? "open" : ""}">
-      ${moves
-        ? html`<div class="pad glassy">${PTZ_MOVES.map((name) => this._move(camera, name))}${this._move(camera, "home")}</div>`
-        : nothing}
-      ${zooms || (!moves && canMove(camera.ptz, "home"))
-        ? html`<div class="zoom glassy">
-            ${PTZ_ZOOMS.map((name) => this._move(camera, name))}${moves ? nothing : this._move(camera, "home")}
-          </div>`
-        : nothing}
+      ${moves ? html`<div class="pad glassy">${PTZ_MOVES.map((name) => this._move(camera, name))}${this._move(camera, "home")}</div>` : nothing}
+      ${
+        zooms || (!moves && canMove(ptz, "home"))
+          ? html`<div class="zoom glassy">${PTZ_ZOOMS.map((name) => this._move(camera, name))}${moves ? nothing : this._move(camera, "home")}</div>`
+          : nothing
+      }
     </div>`;
   }
 
   private _renderTools(feed: Feed) {
-    const video = feed.player.video;
-    const muted = video?.muted ?? true;
+    const muted = isMuted(feed.player);
     const tool = (icon: string, label: string, run: () => void) =>
-      html`<button class="round glassy" aria-label=${label} title=${label} @click=${run}><ha-icon icon=${icon}></ha-icon></button>`;
+      html`<button class="round glassy" aria-label=${label} title=${label} @click=${run}>
+        <ha-icon icon=${icon}></ha-icon>
+      </button>`;
     return html`<div class="tools">
-      ${this._controls
-        ? html`${(Array.isArray(feed.camera.shortcuts) ? feed.camera.shortcuts : []).map((s) =>
-            tool(s.icon || "mdi:star-outline", s.name || s.service || s.more_info || "", () => this._shortcut(s)),
-          )}
-          ${tool(
-            muted ? "mdi:volume-off" : "mdi:volume-high",
-            this._t(muted ? "camera_sound_on" : "camera_sound_off"),
-            () => this._toggleSound(feed),
-          )}
-          ${tool("mdi:fullscreen", this._t("camera_fullscreen"), () => this._fullscreen(feed))}`
-        : nothing}
+      ${
+        this._controls
+          ? html`${(Array.isArray(feed.camera.shortcuts) ? feed.camera.shortcuts : []).map((s) =>
+              tool(s.icon || "mdi:star-outline", s.name || s.service || s.more_info || "", () => this._shortcut(s)),
+            )}
+            ${
+              playerImage(feed.player) && !playerVideo(feed.player)
+                ? nothing
+                : tool(muted ? "mdi:volume-off" : "mdi:volume-high", this._t(muted ? "camera_sound_on" : "camera_sound_off"), () =>
+                    this._toggleSound(feed),
+                  )
+            }
+            ${tool("mdi:fullscreen", this._t("camera_fullscreen"), () => this._fullscreen(feed))}`
+          : nothing
+      }
       ${tool("mdi:camera-iris", this._t("camera_snapshot"), () => void this._snapshot(feed))}
     </div>`;
   }
@@ -589,10 +673,9 @@ export class M3CameraCard extends TemplatedCard(LitElement) implements LovelaceC
     const colors = resolveCommonColors(cfg);
     const radius = resolveCornerRadius(cfg.radius ?? DEFAULT_CAMERA_RADIUS, cfg.corners);
     const accent = cfg.accent_color ? resolveThemeColor(cfg.accent_color) : CAMERA_COLOR;
-    const ptz = feed?.camera.ptz;
+    const ptz = feed && cameraPtz(feed.camera, this.hass);
     const movable = [...PTZ_MOVES, ...PTZ_ZOOMS].some((name) => canMove(ptz, name));
     const active = mixOnSurface(this, accent, ACTIVE_TINT);
-    const missing = this._playerState === "missing";
     const vars = buildCssVars({
       "m3p-text": colors.textColorCss,
       "m3c-muted": cfg.secondary_text_color ? colors.secondaryTextColorCss : "color-mix(in srgb, var(--m3p-text) 70%, transparent)",
@@ -610,46 +693,46 @@ export class M3CameraCard extends TemplatedCard(LitElement) implements LovelaceC
           class="card-inner camera ${glassCardClass(cfg.glass_background)} ${this._animated ? "" : "no-animations"}"
           style=${`border-radius: ${radius};${colors.cardBackgroundCss ? ` background: ${colors.cardBackgroundCss};` : ""}`}
         >
-          ${!group
-            ? html`<div class="empty">${this._t("camera_empty")}</div>`
-            : html`
-                <div class="stage ${this._shut ? "shut" : ""} ${this._controls ? "moving" : ""} ${this._feeds.length > 2 ? "many" : ""}">
-                  ${repeat(
-                    this._feeds,
-                    (f) => f.id,
-                    (f, i) => this._renderFeed(f, i),
-                  )}
-                  ${feed ? html`${this._renderTools(feed)}${this._renderControls(feed)}` : nothing}
-                  <span class="toast glassy ${this._toast ? "on" : ""}" role="status"
-                    >${this._toast ? html`<ha-icon icon=${this._toast.icon}></ha-icon>${this._toast.text}` : nothing}</span
-                  >
-                  ${SHUTTER}
-                  ${missing
-                    ? html`<div class="cover"><span>${this._t("camera_no_player")}</span></div>`
-                    : !this._loaded && this._next === undefined
-                      ? html`<div class="cover">
-                          <button class="glassy" @click=${() => this._choose(this._group)}>
-                            ${this._t("camera_open", { name: group.name })}
-                          </button>
-                        </div>`
-                      : nothing}
-                </div>
-                <div class="dock">
-                  <div class="buttons">${groups.map((g, i) => this._renderButton(g, i))}</div>
-                  <button
-                    class="more"
-                    aria-pressed=${this._controls ? "true" : "false"}
-                    aria-label=${this._t(this._controls ? "camera_controls_close" : "camera_controls_open")}
-                    ?disabled=${!feed}
-                    @click=${() => {
-                      this._release();
-                      this._controls = !this._controls;
-                    }}
-                  >
-                    <ha-icon icon=${this._controls ? "mdi:close" : movable ? "mdi:arrow-all" : "mdi:dots-horizontal"}></ha-icon>
-                  </button>
-                </div>
-              `}
+          ${
+            !group
+              ? html`<div class="empty">${this._t("camera_empty")}</div>`
+              : html`
+                  <div class="stage ${this._shut ? "shut" : ""} ${this._controls ? "moving" : ""} ${this._feeds.length > 2 ? "many" : ""}">
+                    ${repeat(
+                      this._feeds,
+                      (f) => f.id,
+                      (f, i) => this._renderFeed(f, i),
+                    )}
+                    ${feed ? html`${this._renderTools(feed)}${this._renderControls(feed)}` : nothing}
+                    <span class="toast glassy ${this._toast ? "on" : ""}" role="status"
+                      >${this._toast ? html`<ha-icon icon=${this._toast.icon}></ha-icon>${this._toast.text}` : nothing}</span
+                    >
+                    ${SHUTTER}
+                    ${
+                      !this._loaded && this._next === undefined
+                        ? html`<div class="cover">
+                            <button class="glassy" @click=${() => this._choose(this._group)}>${this._t("camera_open", { name: group.name })}</button>
+                          </div>`
+                        : nothing
+                    }
+                  </div>
+                  <div class="dock">
+                    <div class="buttons">${groups.map((g, i) => this._renderButton(g, i))}</div>
+                    <button
+                      class="more"
+                      aria-pressed=${this._controls ? "true" : "false"}
+                      aria-label=${this._t(this._controls ? "camera_controls_close" : "camera_controls_open")}
+                      ?disabled=${!feed}
+                      @click=${() => {
+                        this._release();
+                        this._controls = !this._controls;
+                      }}
+                    >
+                      <ha-icon icon=${this._controls ? "mdi:close" : movable ? "mdi:arrow-all" : "mdi:dots-horizontal"}></ha-icon>
+                    </button>
+                  </div>
+                `
+          }
         </div>
       </ha-card>
     `;
@@ -1065,9 +1148,9 @@ export class M3CameraCard extends TemplatedCard(LitElement) implements LovelaceC
         transform: rotate(50deg);
       }
 
-      .cover {
+      .cover,
+      .problem {
         position: absolute;
-        z-index: 6;
         inset: 0;
         display: grid;
         place-items: center;
@@ -1079,10 +1162,24 @@ export class M3CameraCard extends TemplatedCard(LitElement) implements LovelaceC
         animation: m3c-cover 0.3s ease-out;
       }
 
-      .cover span {
+      .cover {
+        z-index: 6;
+      }
+
+      .problem {
+        /* Between the name and the round buttons. */
+        padding: 46px 56px 46px 16px;
+        pointer-events: none;
+      }
+
+      .problem span {
         padding: 10px 16px;
         border-radius: 16px;
-        background: #14161a;
+        overflow-wrap: anywhere;
+      }
+
+      .moving .problem {
+        visibility: hidden;
       }
 
       .cover button {
@@ -1254,7 +1351,9 @@ declare global {
   }
 }
 
-const windowWithCards = window as unknown as { customCards: Array<Record<string, unknown>> };
+const windowWithCards = window as unknown as {
+  customCards: Array<Record<string, unknown>>;
+};
 windowWithCards.customCards = windowWithCards.customCards || [];
 windowWithCards.customCards.push({
   type: "m3-camera-card",

@@ -416,6 +416,8 @@ implementiert sind. Ein Fehlschlag hier betrifft potenziell alle Karten gleichze
 | Test | Schritte | Erwartung |
 |---|---|---|
 | Nur gewählte Kameras laden | Zwischen Knöpfen wechseln, dabei die Verbindungen in go2rtc ansehen | Die alten Verbindungen enden sofort, nur die Kameras des neuen Knopfs sind verbunden |
+| Kamera-Entität ohne WebRTC Camera | Integration WebRTC Camera fehlt, `cameras: [camera.x]` | Livebild über den Player von Home Assistant, Schwenken und Zoom einer Reolink-Kamera erscheinen von selbst |
+| Kein Bild | Entität falsch geschrieben, Kamera `unavailable`, `url` ohne WebRTC Camera | Der Grund steht im Bild |
 | Zwei Kameras | Knopf mit zwei Kameras, kleines Bild antippen | Bilder tauschen ohne neuen Ladevorgang |
 | Schließen | Den gewählten Knopf noch einmal antippen | Blende schließt, keine Verbindung mehr, „… öffnen" in der Mitte |
 | Schwenken | Richtungstaste halten und loslassen, auch neben der Taste | Kamera stoppt beim Loslassen |

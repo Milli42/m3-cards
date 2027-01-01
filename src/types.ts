@@ -1977,6 +1977,8 @@ export interface CameraPtzConfig {
   home?: string;
   /** Pressed on letting go, for a camera that otherwise keeps moving. */
   stop?: string;
+  /** A `number` for the zoom, used where `zoom_in` and `zoom_out` are missing. */
+  zoom?: string;
   service?: string;
   [key: `data_${string}`]: Record<string, unknown> | undefined;
   [key: `service_${string}`]: string | undefined;
@@ -1991,14 +1993,21 @@ export interface CameraShortcutConfig {
   more_info?: string;
 }
 
-/** One camera. Options not listed here go to the WebRTC Camera card as they are. */
+/**
+ * One camera. Home Assistant's own player shows an entity. Options not listed
+ * here are for the WebRTC Camera card, which then plays the camera instead.
+ */
 export interface CameraConfig {
   name?: string;
   entity?: string;
   /** A go2rtc stream name or address, instead of `entity`. */
   url?: string;
   motion?: string | string[];
-  ptz?: CameraPtzConfig;
+  /** Found on the camera's device when left out. `false` hides the controls. */
+  ptz?: CameraPtzConfig | false;
+  /** Who plays the camera, when the card should not decide by itself. */
+  player?: "auto" | "ha" | "webrtc";
+  muted?: boolean;
   shortcuts?: CameraShortcutConfig[];
   /** Runs instead of saving the picture to the device. */
   snapshot?: HaActionConfig;

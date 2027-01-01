@@ -1091,7 +1091,7 @@ export const CAMERA_LOOK_MS = 500;
 /** No new picture for this long: reconnecting. And for this long: no signal. */
 export const CAMERA_STALL_MS = 5000;
 export const CAMERA_LOST_MS = 20000;
-/** How long to wait for the WebRTC Camera card before saying that it is missing. */
+/** How long to wait for a player before saying that it is missing. */
 export const CAMERA_PLAYER_MS = 10000;
 export const CAMERA_TOAST_MS = 1800;
 
