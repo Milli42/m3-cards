@@ -64,6 +64,9 @@ export function sizeParts(gigabytes: number): { value: number; digits: number; u
   return { value: gigabytes, digits: gigabytes >= 99.5 ? 0 : 1, unit: "GB" };
 }
 
+/** A number, and the unit some sensors write into the state itself ("51.6 °C"). */
+const READING = /^\s*([-+]?\d+(?:\.\d+)?)\s*([°%a-z]*)\s*$/i;
+
 /** A parity check is under way. Integrations word it differently. */
 const RUNNING = /^(on|true|running|started|checking|syncing|active|in[ _-]?progress|resumed|resuming)\b/i;
 const FAILED = /^(invalid|failed|failure|error)\b/i;
@@ -135,9 +138,12 @@ export function resolveServer(hass: HomeAssistant, config: M3UnraidCardConfig): 
     return st && st.state !== "unavailable" && st.state !== "unknown" ? st : undefined;
   };
   const num = (id?: string): number | undefined => {
+    const found = live(id)?.state.match(READING);
+    return found ? Number(found[1]) : undefined;
+  };
+  const unit = (id?: string): string | undefined => {
     const st = live(id);
-    const n = st && st.state.trim() !== "" ? Number(st.state) : NaN;
-    return Number.isFinite(n) ? n : undefined;
+    return (st?.attributes.unit_of_measurement as string | undefined) || st?.state.match(READING)?.[2] || undefined;
   };
   const percent = (id?: string): number | undefined => {
     const n = num(id);
@@ -146,13 +152,13 @@ export function resolveServer(hass: HomeAssistant, config: M3UnraidCardConfig): 
   const temperature = (id: string | undefined, hot: number): Temperature | undefined => {
     const shown = num(id);
     if (shown === undefined) return undefined;
-    const celsius = /f$/i.test(String(live(id)?.attributes.unit_of_measurement ?? "")) ? ((shown - 32) * 5) / 9 : shown;
+    const celsius = /f$/i.test(unit(id) ?? "") ? ((shown - 32) * 5) / 9 : shown;
     return { celsius, shown, heat: heatOf(celsius, hot) };
   };
   const drive = (temp?: string, free?: string, usedId?: string, size?: number, hot = 0): ServerDrive | undefined => {
     if (!temp && !free && !usedId) return undefined;
     const raw = num(free);
-    const gb = raw === undefined ? undefined : toGigabytes(raw, live(free)?.attributes.unit_of_measurement as string | undefined);
+    const gb = raw === undefined ? undefined : toGigabytes(raw, unit(free));
     const used = percent(usedId) ?? (gb !== undefined && size ? Math.max(0, Math.min(100, (1 - gb / size) * 100)) : undefined);
     return { temperature: temperature(temp, hot), free: gb, used, entity: temp ?? free ?? usedId };
   };

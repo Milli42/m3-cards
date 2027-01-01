@@ -13,10 +13,9 @@ import {
 import { colorRow, editorStyles, fireEvent, type SchemaEntry } from "./shared/editor-helpers";
 import { radiusLabelMap } from "./shared/radius-editor";
 
-const sensor = (name: string, deviceClass?: string): SchemaEntry => ({
-  name,
-  selector: { entity: { filter: { domain: "sensor", ...(deviceClass ? { device_class: deviceClass } : {}) } } },
-});
+// Any sensor, for temperatures too: a template, MQTT or command line sensor
+// often has no device class, and a filter on it would hide the right one.
+const sensor = (name: string): SchemaEntry => ({ name, selector: { entity: { filter: { domain: "sensor" } } } });
 const number = (name: string, unit: string, max: number): SchemaEntry => ({
   name,
   selector: { number: { min: 0, max, step: 1, mode: "box", unit_of_measurement: unit } },
@@ -26,17 +25,17 @@ const press = (name: string): SchemaEntry => ({
   selector: { entity: { filter: { domain: ["button", "input_button", "script", "switch", "input_boolean"] } } },
 });
 const drive = (key: string): SchemaEntry[] => [
-  sensor(`${key}_temperature`, "temperature"),
+  sensor(`${key}_temperature`),
   sensor(`${key}_free`),
   sensor(`${key}_used`),
   number(`${key}_size`, "GB", 1000000),
 ];
 
-const SYSTEM = [sensor("cpu_usage"), sensor("cpu_temperature", "temperature"), sensor("ram_usage")];
+const SYSTEM = [sensor("cpu_usage"), sensor("cpu_temperature"), sensor("ram_usage")];
 const NVME = [...drive("nvme"), ...drive("nvme_2")];
 const HDD = [{ name: "hdd_name", selector: { text: {} } }, ...drive("hdd")];
 const PARITY: SchemaEntry[] = [
-  sensor("parity_temperature", "temperature"),
+  sensor("parity_temperature"),
   { name: "parity_status", selector: { entity: { filter: { domain: ["sensor", "binary_sensor"] } } } },
   sensor("parity_progress"),
   press("parity_start"),
@@ -44,6 +43,9 @@ const PARITY: SchemaEntry[] = [
   { name: "parity_confirm", selector: { boolean: {} } },
 ];
 const LIMITS = [number("cpu_hot", "°C", 120), number("nvme_hot", "°C", 120), number("hdd_hot", "°C", 120)];
+
+/** The fields of the server itself, for the test. */
+export const UNRAID_SCHEMA: SchemaEntry[] = [...SYSTEM, ...NVME, ...HDD, ...PARITY];
 
 const LABELS: Record<string, TranslationKey> = {
   name: "editor_name",
