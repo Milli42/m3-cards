@@ -1077,6 +1077,25 @@ export const UPDATES_TOGGLE_HEIGHT = 44;
 export const UPDATES_TOGGLE_RADIUS = 18;
 export const UPDATES_COMPACT_ROW_HEIGHT = 36;
 export const UPDATES_COMPACT_ROW_RADIUS = 14;
+// ---- M3 Unraid Card -------------------------------------------------
+export const DEFAULT_UNRAID_RADIUS = RADIUS.card;
+/** Where each part counts as hot, in °C. The drive limits are Unraid's own warning defaults. */
+export const DEFAULT_UNRAID_CPU_HOT = 80;
+export const DEFAULT_UNRAID_NVME_HOT = 60;
+export const DEFAULT_UNRAID_HDD_HOT = 45;
+/** The cool end of the heat scale, and how far past its limit a part turns red. */
+export const UNRAID_COOL = 25;
+export const UNRAID_CRITICAL_ABOVE_HOT = 12;
+export const UNRAID_COLOR_PARITY = "#a98bff";
+export const UNRAID_COLOR_RAM = "#57b6f2";
+export const UNRAID_COLOR_NEUTRAL = "#8fa3b8";
+/** The circuit board and the metal of the parts on it, by theme. */
+export const UNRAID_BOARD = { dark: "#101916", light: "#dce9e3" } as const;
+export const UNRAID_METAL = { dark: "#2c2f35", light: "#fbfcfd" } as const;
+export const UNRAID_METAL_EDGE = { dark: "#1f2226", light: "#e9ecf0" } as const;
+/** How long a tap on Start or Stop waits for the server to say so. */
+export const UNRAID_PENDING_MS = 20000;
+
 // ---- M3 NAS Card ----------------------------------------------------
 export const DEFAULT_NAS_RADIUS = RADIUS.card;
 export const DEFAULT_NAS_ICON = "mdi:nas";

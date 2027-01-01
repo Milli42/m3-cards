@@ -42,6 +42,11 @@ Versionierung folgt [SemVer](https://semver.org/lang/de/).
 
 ### Added
 
+- **Unraid** is a new card: one server drawn as its own hardware, with CPU, RAM,
+  up to two NVMe drives, the main hard drive and the parity drive each showing
+  their usage, free space and temperature. Colors follow the heat, the card
+  names whatever runs hot, and a button starts or stops the parity check after
+  asking.
 - **Lights Overview** and **Blinds Overview** set a room's brightness or blind
   position when you drag sideways on its tile. Swiping up or down still
   scrolls. Blinds move when you let go.

@@ -1900,6 +1900,54 @@ export interface NasDiskConfig {
 
 export type HostSource = "glances" | "systemmonitor" | "synology_dsm";
 
+/** An entity to press, or a full Home Assistant action. */
+export type UnraidParityAction = string | HaActionConfig;
+
+export interface M3UnraidCardConfig extends DetailModeConfig {
+  type: string;
+  name?: string;
+  cpu_usage?: string;
+  cpu_temperature?: string;
+  ram_usage?: string;
+  nvme_temperature?: string;
+  nvme_free?: string;
+  /** Used space in %. Wins over `nvme_size`. */
+  nvme_used?: string;
+  /** In GB. With it, free space alone is enough to draw how full the drive is. */
+  nvme_size?: number;
+  nvme_2_temperature?: string;
+  nvme_2_free?: string;
+  nvme_2_used?: string;
+  nvme_2_size?: number;
+  hdd_name?: string;
+  hdd_temperature?: string;
+  hdd_free?: string;
+  hdd_used?: string;
+  hdd_size?: number;
+  parity_temperature?: string;
+  parity_status?: string;
+  /** In %. */
+  parity_progress?: string;
+  parity_start?: UnraidParityAction;
+  parity_stop?: UnraidParityAction;
+  /** Ask before starting or stopping a check. Default true. */
+  parity_confirm?: boolean;
+  /** Where a part counts as hot, in °C. */
+  cpu_hot?: number;
+  nvme_hot?: number;
+  hdd_hot?: number;
+  /** The parity check's color. */
+  accent_color?: string;
+  text_color?: string;
+  secondary_text_color?: string;
+  card_background?: string;
+  animation?: "auto" | "on" | "off";
+  glass_background?: boolean;
+  radius?: number;
+  corners?: CornerRadiusConfig;
+  card_version?: string;
+}
+
 export interface M3NasCardConfig extends NotifyConfigBase, DetailModeConfig {
   type: string;
   /** Which integration supplies the metrics. Defaults per card type. */
@@ -2437,7 +2485,8 @@ export type M3CardConfig =
   | M3RouterCardConfig
   | M3RouterDiagnosticsCardConfig
   | M3RemoteCardConfig
-  | M3VehicleCardConfig;
+  | M3VehicleCardConfig
+  | M3UnraidCardConfig;
 
 export interface SupplyItemConfig {
   /** A `counter.*` or `input_number.*` helper holding the remaining count. */
