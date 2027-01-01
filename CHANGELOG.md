@@ -76,6 +76,10 @@ Versionierung folgt [SemVer](https://semver.org/lang/de/).
   now every camera needed the WebRTC Camera integration, and without it the card
   stayed dark. That integration is only needed for a go2rtc stream name or an
   option of its own.
+- **Camera** shows a picture about a second sooner after a tap: the next camera
+  connects while the shutter still closes, and its first picture shows as soon as
+  it arrives. Names and buttons over the picture no longer blur it, which made
+  the browser redraw them for every picture and could make a video stutter.
 - **Camera** finds the pan, tilt and zoom buttons on the camera's device, such as
   those of a Reolink camera, and says in the picture why a camera does not load.
 - **Blinds Overview** no longer moves a blind when you let go after holding a

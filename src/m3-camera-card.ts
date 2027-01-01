@@ -14,6 +14,7 @@ import type {
 import {
   CAMERA_COLOR,
   CAMERA_COLOR_MOTION,
+  CAMERA_FIRST_LOOK_MS,
   CAMERA_LOOK_MS,
   CAMERA_SHUTTER_MS,
   CAMERA_TOAST_MS,
@@ -76,7 +77,9 @@ console.info(
 const ACTIVE_TINT = 38;
 
 interface Feed {
-  /** Place, player and options. An edit that changes any of them needs a new player. */
+  /** Stays the same for as long as the player lives. */
+  key: number;
+  /** Player and options. An edit that changes any of them needs a new player. */
   id: string;
   camera: CameraConfig;
   /** An empty element while there is no player to show it. */
@@ -133,8 +136,18 @@ export class M3CameraCard extends TemplatedCard(LitElement) implements LovelaceC
   @state() private _players: Partial<Record<CameraPlayer, "loading" | "ready" | "missing">> = {};
   @state() private _toast?: { icon: string; text: string };
 
-  /** The loaded cameras. Empty while the shutter is closed for good. */
+  /** The cameras on the stage. Empty while the shutter is closed for good. */
   private _feeds: Feed[] = [];
+  /**
+   * Every loaded camera. While the shutter closes, these are also the cameras
+   * of the next button, which connect behind it. A camera keeps its place in
+   * this list, because moving its element would cut the connection.
+   */
+  private _pool: Feed[] = [];
+  /** The cameras that connect behind the closing shutter. */
+  private _ahead: Feed[] = [];
+  private _keys = 0;
+  private _looks = 0;
   private _loaded = false;
   private _started = false;
   /** The last picture of each camera, shown until it is live again. */
@@ -181,7 +194,7 @@ export class M3CameraCard extends TemplatedCard(LitElement) implements LovelaceC
   public connectedCallback(): void {
     super.connectedCallback();
     this._rest();
-    this._lookTimer = setInterval(() => this._look(), CAMERA_LOOK_MS);
+    this._lookTimer = setInterval(() => this._tick(), CAMERA_FIRST_LOOK_MS);
     document.addEventListener("visibilitychange", this._rest);
     if (this._watcher) this._watch();
   }
@@ -200,7 +213,7 @@ export class M3CameraCard extends TemplatedCard(LitElement) implements LovelaceC
 
   protected shouldUpdate(changed: PropertyValues): boolean {
     // Including those that are not worth a render here.
-    if (changed.has("hass")) for (const feed of this._feeds) updatePlayer(feed.player, feed.camera, this.hass);
+    if (changed.has("hass")) for (const feed of this._pool) updatePlayer(feed.player, feed.camera, this.hass);
     return hassChangeMatters(changed, this.hass, cameraEntities(this._config));
   }
 
@@ -274,16 +287,36 @@ export class M3CameraCard extends TemplatedCard(LitElement) implements LovelaceC
 
   /** Makes the loaded players match the open button, and keeps those that fit. */
   private _syncFeeds(): void {
-    const group = this._loaded && this.hass ? this._groups[this._group] : undefined;
-    const before = this._feeds;
-    this._feeds = (group?.cameras ?? []).map((camera, index): Feed => {
+    const groups = this.hass ? this._groups : [];
+    const before = this._pool;
+    const current = this._feedsFor(this._loaded ? groups[this._group] : undefined);
+    this._ahead = this._next === undefined ? [] : this._feedsFor(groups[this._next]);
+    const wanted = new Set([...current, ...this._ahead]);
+    this._feeds = current;
+    this._pool = [...before.filter((f) => wanted.has(f)), ...[...wanted].filter((f) => !before.includes(f))];
+    for (const feed of before) {
+      if (wanted.has(feed)) continue;
+      this._keepStill(feed);
+      closePlayer(feed.player);
+    }
+    if (this._main >= this._feeds.length) this._main = 0;
+  }
+
+  /** A feed for each camera of a button: the one that is loaded already, or a new one. */
+  private _feedsFor(group: CameraGroup | undefined): Feed[] {
+    const taken: Feed[] = [];
+    for (const camera of group?.cameras ?? []) {
       const { kind, state } = this._playerFor(camera);
       const { name: _name, motion: _motion, ptz: _ptz, shortcuts: _shortcuts, snapshot: _snapshot, ...options } = camera;
-      const id = `${index}:${kind}:${state}:${this._fit}:${JSON.stringify(options)}`;
-      const kept = before.find((f) => f.id === id);
-      if (kept) return Object.assign(kept, { camera });
+      const id = `${kind}:${state}:${this._fit}:${JSON.stringify(options)}`;
+      const kept = this._pool.find((f) => f.id === id && !taken.includes(f));
+      if (kept) {
+        taken.push(Object.assign(kept, { camera }));
+        continue;
+      }
       const player = state === "ready" ? createPlayer(kind, camera, this._fit, this.hass!) : document.createElement("div");
       const feed: Feed = {
+        key: this._keys++,
         id,
         camera,
         player,
@@ -294,14 +327,9 @@ export class M3CameraCard extends TemplatedCard(LitElement) implements LovelaceC
         status: "wait",
       };
       this._judge(feed);
-      return feed;
-    });
-    for (const feed of before) {
-      if (this._feeds.includes(feed)) continue;
-      this._keepStill(feed);
-      closePlayer(feed.player);
+      taken.push(feed);
     }
-    if (this._main >= this._feeds.length) this._main = 0;
+    return taken;
   }
 
   private _stillKey(camera: CameraConfig): string {
@@ -363,14 +391,20 @@ export class M3CameraCard extends TemplatedCard(LitElement) implements LovelaceC
   /** Starts every wait anew: nothing was expected to arrive until now. */
   private _rest = (): void => {
     const at = Date.now();
-    for (const feed of this._feeds) feed.health = { ...feed.health, at };
+    for (const feed of this._pool) feed.health = { ...feed.health, at };
   };
+
+  /** Looks often while a first picture is due, so that it shows as soon as it is there. */
+  private _tick(): void {
+    const every = Math.round(CAMERA_LOOK_MS / CAMERA_FIRST_LOOK_MS);
+    if (this._looks++ % every === 0 || this._pool.some((f) => !f.health.seen && f.status === "wait")) this._look();
+  }
 
   private _look(): void {
     // The player pauses by itself while it cannot be seen.
     if (document.hidden || !this._onscreen) return this._rest();
     let changed = false;
-    for (const feed of this._feeds) {
+    for (const feed of this._pool) {
       const { status, problem, health } = feed;
       this._count(feed);
       fitPlayer(feed.player, this._fit);
@@ -412,7 +446,7 @@ export class M3CameraCard extends TemplatedCard(LitElement) implements LovelaceC
     feed.counted = video;
     const next = (): void => {
       feed.frames++;
-      if (this._feeds.includes(feed) && feed.counted === video) video.requestVideoFrameCallback(next);
+      if (this._pool.includes(feed) && feed.counted === video) video.requestVideoFrameCallback(next);
     };
     video.requestVideoFrameCallback(next);
   }
@@ -582,23 +616,29 @@ export class M3CameraCard extends TemplatedCard(LitElement) implements LovelaceC
     </button>`;
   }
 
-  private _renderFeed(feed: Feed, index: number) {
-    const large = index === this._main;
+  private _renderFeed(feed: Feed) {
+    // A camera of the next button already has the place it will have there.
+    const ahead = !this._feeds.includes(feed);
+    const feeds = ahead ? this._ahead : this._feeds;
+    const main = ahead ? 0 : this._main;
+    const index = feeds.indexOf(feed);
+    const large = index === main;
     const name = cameraName(feed.camera, this.hass);
     const word = feed.status === "live" ? this._t("camera_live") : this._t(feed.status === "wait" ? "camera_connecting" : "camera_lost");
     // The first small picture is the leftmost one.
-    const slot = this._feeds.length - 2 - (index < this._main ? index : index - 1);
+    const slot = feeds.length - 2 - (index < main ? index : index - 1);
     return html`<div
-      class="feed ${large ? "large" : "inset"} ${feed.status} ${feed.health.seen ? "seen" : ""} ${hasMotion(this.hass, feed.camera) ? "motion" : ""}"
+      class="feed ${large ? "large" : "inset"} ${ahead ? "ahead" : ""} ${feed.status} ${feed.health.seen ? "seen" : ""} ${hasMotion(this.hass, feed.camera) ? "motion" : ""}"
       style=${large ? nothing : `--slot: ${slot}`}
+      ?inert=${ahead}
     >
       <div class="player">${feed.player}</div>
       ${feed.still ? html`<img class="still" src=${feed.still} alt="" @error=${(e: Event) => ((e.target as HTMLElement).hidden = true)} />` : nothing}
       ${large && feed.problem ? html`<div class="problem"><span class="glassy">${feed.problem}</span></div>` : nothing}
-      <span class="tag glassy" role=${large ? "status" : nothing}
+      <span class="tag glassy" role=${large && !ahead ? "status" : nothing}
         ><i></i><span>${name}${feed.status === "lost" ? html` · ${word}` : html`<span class="sr">, ${word}</span>`}</span></span
       >
-      ${large ? nothing : html`<button class="swap" aria-label=${this._t("camera_swap", { name })} @click=${() => this._swap(index)}></button>`}
+      ${large || ahead ? nothing : html`<button class="swap" aria-label=${this._t("camera_swap", { name })} @click=${() => this._swap(index)}></button>`}
     </div>`;
   }
 
@@ -699,9 +739,9 @@ export class M3CameraCard extends TemplatedCard(LitElement) implements LovelaceC
               : html`
                   <div class="stage ${this._shut ? "shut" : ""} ${this._controls ? "moving" : ""} ${this._feeds.length > 2 ? "many" : ""}">
                     ${repeat(
-                      this._feeds,
-                      (f) => f.id,
-                      (f, i) => this._renderFeed(f, i),
+                      this._pool,
+                      (f) => f.key,
+                      (f) => this._renderFeed(f),
                     )}
                     ${feed ? html`${this._renderTools(feed)}${this._renderControls(feed)}` : nothing}
                     <span class="toast glassy ${this._toast ? "on" : ""}" role="status"
@@ -770,9 +810,8 @@ export class M3CameraCard extends TemplatedCard(LitElement) implements LovelaceC
 
       .glassy {
         color: #fff;
-        background: rgba(16, 18, 22, 0.62);
-        backdrop-filter: blur(10px);
-        -webkit-backdrop-filter: blur(10px);
+        /* No blur behind it: over a video that is redone for every picture. */
+        background: rgba(16, 18, 22, 0.72);
       }
 
       .empty {
@@ -830,6 +869,11 @@ export class M3CameraCard extends TemplatedCard(LitElement) implements LovelaceC
           0 6px 18px rgba(0, 0, 0, 0.4);
       }
 
+      /* The next button's cameras, connecting behind the picture on show. */
+      .feed.ahead {
+        z-index: 0;
+      }
+
       .feed.inset.motion {
         animation: m3c-inset-motion 1.2s ease-in-out infinite alternate;
       }
@@ -864,12 +908,14 @@ export class M3CameraCard extends TemplatedCard(LitElement) implements LovelaceC
 
       .still {
         object-fit: cover;
-        filter: blur(5px) saturate(0.5) brightness(0.8);
-        transform: scale(1.06);
         pointer-events: none;
         transition:
-          opacity 0.4s,
-          visibility 0.4s;
+          opacity 0.15s,
+          visibility 0.15s;
+      }
+
+      .lost .still {
+        filter: saturate(0.3) brightness(0.6);
       }
 
       .seen .still {
