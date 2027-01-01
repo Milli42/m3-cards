@@ -1364,13 +1364,17 @@ Mit einem harmlosen `input_boolean` testen.
 
 | Test | Schritte | Erwartung |
 |---|---|---|
-| Elektro, geparkt | Ladestand, Reichweite, Schloss | Ladestand eine Zeile, Reichweite, Schloss-Pille |
-| Elektro, lädt | Lade-Entität auf laden | Ladestand wird Hero über der Welle, Limit am Track markiert, „11 kW · voll um 18:40“ nur mit gemeldetem Ende oder `capacity_kwh` |
+| Pickup, Farbe | Ladestand 5, 30, 50, 80 und 100 % | Farbe läuft von Rot über Orange, Gelb und Grün nach Türkis, Zellen im Boden passen zum Ladestand |
+| Pickup, lädt / fährt | Lade-Entität an, dann `driving` an | Strom läuft durchs Kabel, danach drehen die Räder; bei „Bewegung reduzieren“ steht alles still |
+| Pickup, Schloss | Schloss antippen | Verriegelt sofort, fragt vor dem Entriegeln nach |
+| Pickup, Statuszeile | Warnung auslösen, dann Türsensor `unavailable` | Warnung ersetzt die Statuszeile; „Alles in Ordnung“ erscheint nur, wenn alle Sensoren antworten |
+| Klassisch, geparkt | `look: classic`, Ladestand, Reichweite, Schloss | Ladestand eine Zeile, Reichweite, Schloss-Pille |
+| Klassisch, lädt | Lade-Entität auf laden | Ladestand wird Hero über der Welle, Limit am Track markiert, „11 kW · voll um 18:40“ nur mit gemeldetem Ende oder `capacity_kwh` |
 | Hybrid / Verbrenner | Tank und ggf. Akku | Beide Werte korrekt beschriftet, kein Ladezustand beim Verbrenner |
 | Nicht erreichbar | Ladestand-Entität `unavailable` | Strich statt 0 % |
 | Warnungen | Bedingung einer Warnung erfüllen und wieder aufheben | Erscheint nur, solange sie gilt |
 | Editor | Karte im HA-Dialog neu anlegen und bearbeiten | Alle Slots wählbar, Vorschau folgt, Benachrichtigungs-Automation lässt sich erzeugen |
-| Am Handy | 390 px Breite | Nichts läuft über, Schloss-Pille klappt die Karte |
+| Am Handy | 390 px Breite | Nichts läuft über; klassisch klappt die Schloss-Pille die Karte, beim Pickup der Pfeil |
 
 ## M3 Multi Graph Card
 

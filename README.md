@@ -8053,10 +8053,21 @@ range, whether it is charging, the lock, where it stands — and every one of
 them is a slot you fill with an entity or a template. A slot left empty is a
 block that is not drawn, so a name and a battery make a whole card.
 
-<img src="docs/images/vehicle-card.png" alt="Vehicle Card — charging at home, and parked at work with an open window" width="440">
+<img src="docs/images/vehicle-card.png" alt="Vehicle Card — the truck charging at 62 %, driving at 48 %, and parked with a door open at 29 %" width="440">
 
-**The charge is the layout.** Parked, the charge is one line: a figure, a bar
-and the range. Charging, it becomes the hero — a large figure over the suite's
+**The truck.** An electric vehicle is drawn as a pickup with its battery in the
+floor. The color follows the charge: red when low, then orange, yellow and
+green, up to teal when full. Plugged in, a cable runs to the truck, and while it
+charges the current flows along it. Driving, the wheels turn and the road moves.
+
+Under the truck, one line says what matters most right now: an alert first,
+then the charging power and time left, a low battery, or that all is good. Your
+actions sit beside it as round buttons. Tap the lock to lock the truck;
+unlocking asks first.
+
+**The classic look.** `look: classic` brings back the bar and the wave, and
+`fuel` and `hybrid` always use it. Parked, the charge is one line: a figure, a
+bar and the range. Charging, it becomes the hero — a large figure over the suite's
 wave, the charge limit marked on the track, and underneath what it means:
 "11 kW · full at 18:40" and "Limit 80 %". The change between the two eases.
 
@@ -8129,6 +8140,40 @@ alerts:
     text: Battery low
 ```
 
+### Electric pickup
+
+Any integration works. Pick your own entities in the editor; the names below
+are placeholders.
+
+```yaml
+type: custom:m3-vehicle-card
+name: F-150 Lightning
+energy:
+  battery: sensor.truck_battery
+  range: sensor.truck_range
+  charging: binary_sensor.truck_charging
+  plugged: binary_sensor.truck_plug
+  charge_power: sensor.truck_charging_power
+  charge_limit: number.truck_charge_limit
+  capacity_kwh: 131
+driving: sensor.truck_ignition
+lock: lock.truck
+location: device_tracker.truck
+actions:
+  - name: Climate
+    icon: mdi:fan
+    entity: switch.truck_remote_start
+    tap_action:
+      action: toggle
+  - name: Map
+    icon: mdi:map-marker
+    entity: device_tracker.truck
+alerts:
+  - when:
+      entity: binary_sensor.truck_doors
+    text: Door open
+```
+
 ### Combustion
 
 ```yaml
@@ -8197,7 +8242,16 @@ A slot object takes `entity`, `template`, `attribute`, `name`, `icon`, `unit`,
   moves with every report, not only when the value changes. `last_updated`
   overrides it with a timestamp of your own.
 
+- **"All good"** appears on the truck only when you have set up warnings and
+  every entity behind them answers. Otherwise the line says when the car last
+  reported.
+- **"Driving"** needs the `driving` slot. It reads an ignition or a gear
+  (`on`, `run`, `drive`, `reverse`), a binary_sensor, or a speed above 0.
+
 ### Alerts
+
+On the truck the first active alert takes the line beside the buttons, and any
+others get a row each. In the classic look every alert is a row.
 
 An alert row is drawn only while its condition holds. A condition uses the
 suite's rule vocabulary — `value` (one or a list), `regex`, `above`, `below` —
@@ -8229,7 +8283,11 @@ alerts:
 
 ### Actions
 
-The first action can be `primary: true` — a wide tonal button with its name.
+On the truck every action is a round icon button, and one whose entity is on
+turns blue. With no `actions` set, a mapped `location` gets a map button; set
+`actions: []` for none.
+
+In the classic look the first action can be `primary: true` — a wide tonal button with its name.
 The others are round icon buttons; with no primary they share the row. Every
 standard action works (`more-info`, `toggle`, `perform-action`, `navigate`,
 `url`), `confirmation` included, and `hold_action` too. `entity` is the target
@@ -8238,7 +8296,8 @@ shows it. `visible` takes the same conditions as an alert.
 
 ### Folding
 
-`collapsible: true` folds the card to its header and charge. With a lock, the
+`collapsible: true` folds the card to its header and charge. On the truck the
+round chevron folds it, because the lock button locks. In the classic look, with a lock, the
 lock pill is the fold button (with its chevron); without one, the round
 chevron is. `collapse_blocks` names what folds (default: chips, actions,
 footer); alerts always stay. `default_collapsed`, `collapse_memory` and
@@ -8257,8 +8316,9 @@ trigger on.
 
 | Option | Default | Description |
 |---|---|---|
-| `name` / `icon` | "Vehicle" / `mdi:car` | Header |
-| `image` | – | A cut-out picture in the icon well instead of the icon |
+| `name` | "Vehicle" | Header |
+| `look` | `truck` | `truck` or `classic`, for `drive: ev` |
+| `icon` / `image` | `mdi:car` / – | Classic look: the icon, or a cut-out picture in its place |
 | `drive` | `ev` | `ev`, `fuel` or `hybrid` — which energy slots the card expects |
 | `energy.battery` / `energy.range` | – | Charge in %, electric range |
 | `energy.charging` | – | A binary_sensor, or a sensor with `charging_states` (default `charging`, `on`, `true`) |
@@ -8270,16 +8330,18 @@ trigger on.
 | `energy.fuel_level` / `energy.fuel_range` | – | Tank in %, fuel range |
 | `lock` | – | A lock, or a binary_sensor of class lock (on = unlocked) |
 | `location` | – | device_tracker, person or a sensor naming the place |
+| `driving` | – | Ignition, gear, a binary_sensor, or a speed (above 0 = driving) |
 | `last_updated` | battery's last report | A timestamp of your own for the footer |
 | `stale_after_minutes` | `0` (never) | After this long without a report the footer warns |
 | `chips` | – | The suite's chips, plus `warn_below` / `warn_above` per chip |
 | `chip_style` | `pill` | `pill` or `tile` |
 | `actions` | – | Buttons — see above |
 | `alerts` | – | Conditional rows — see above |
-| `layout` | `[energy, alerts, chips, actions, footer]` | Order and visibility of the blocks |
+| `layout` | `[energy, alerts, chips, actions, footer]` | Order and visibility of the blocks. The truck draws the footer only if you set a layout that lists it |
 | `tap_action` | more-info of the battery | Header tap |
 | `collapsible`, `collapse_blocks`, `default_collapsed`, `collapse_memory`, `collapse_state_entity` | – | Folding |
-| `accent_color`, `accent_opacity`, `text_color`, `secondary_text_color`, `card_background`, `glass_background`, `radius`, `corners`, `animation` | — | The usual shared appearance options |
+| `accent_color` | by charge (truck), green (classic) | A fixed color instead |
+| `accent_opacity`, `text_color`, `secondary_text_color`, `card_background`, `glass_background`, `radius`, `corners`, `animation` | — | The usual shared appearance options |
 
 Integration presets — one line that maps every slot for a given brand — are
 not built yet. The slots are read in one place (`resolveVehicle`), so a preset

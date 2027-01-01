@@ -67,6 +67,7 @@ const ENERGY_FUEL: SlotField[] = [
 const STATUS: SlotField[] = [
   { key: "lock", label: "editor_vehicle_lock", selector: { entity: { filter: [{ domain: "lock" }, { domain: "binary_sensor", device_class: "lock" }] } } },
   { key: "location", label: "editor_vehicle_location", selector: { entity: { filter: [{ domain: "device_tracker" }, { domain: "person" }, { domain: "sensor" }] } } },
+  { key: "driving", label: "editor_vehicle_driving", selector: { entity: { filter: [{ domain: "binary_sensor" }, { domain: "sensor" }] } } },
   { key: "last_updated", label: "editor_vehicle_last_updated", selector: { entity: {} } },
 ];
 
@@ -75,6 +76,7 @@ const LABELS: Record<string, TranslationKey> = {
   icon: "editor_icon",
   image: "editor_vehicle_image",
   drive: "editor_vehicle_drive",
+  look: "editor_vehicle_look",
   tap_action: "editor_tap_action",
   hold_action: "editor_hold_action",
   layout: "editor_vehicle_layout",
@@ -255,6 +257,19 @@ export class M3VehicleCardEditor extends LitElement implements LovelaceCardEdito
           },
         },
       },
+      ...((c.drive ?? "ev") === "ev"
+        ? [
+            {
+              name: "look",
+              selector: {
+                select: {
+                  mode: "list",
+                  options: (["truck", "classic"] as const).map((l) => ({ value: l, label: this._t(`editor_vehicle_look_${l}`) })),
+                },
+              },
+            },
+          ]
+        : []),
       { name: "tap_action", selector: { ui_action: {} } },
       {
         name: "layout",
@@ -276,6 +291,7 @@ export class M3VehicleCardEditor extends LitElement implements LovelaceCardEdito
           icon: c.icon ?? "",
           image: c.image ?? "",
           drive: c.drive ?? "ev",
+          look: c.look ?? "truck",
           tap_action: c.tap_action,
           layout: c.layout ?? [...VEHICLE_BLOCKS],
         }}
@@ -284,6 +300,7 @@ export class M3VehicleCardEditor extends LitElement implements LovelaceCardEdito
         @value-changed=${(ev: CustomEvent) => {
           const v = { ...(ev.detail.value as Record<string, unknown>) };
           if (v.drive === "ev") v.drive = undefined;
+          if (v.look === "truck") v.look = undefined;
           const layout = v.layout as VehicleBlock[] | undefined;
           // The full default list in its default order is no layout at all.
           if (layout && layout.length === VEHICLE_BLOCKS.length && layout.every((b, i) => b === VEHICLE_BLOCKS[i])) {
