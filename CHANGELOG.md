@@ -50,7 +50,8 @@ Versionierung folgt [SemVer](https://semver.org/lang/de/).
   up to two NVMe drives, the main hard drive and the parity drive each showing
   their usage, free space and temperature. Colors follow the heat, the card
   names whatever runs hot, and a button starts or stops the parity check after
-  asking.
+  asking. Its editor lists every sensor for a temperature, including those
+  without a device class, and a unit written into the state is understood.
 - **Lights Overview** and **Blinds Overview** set a room's brightness or blind
   position when you drag sideways on its tile. Swiping up or down still
   scrolls. Blinds move when you let go.

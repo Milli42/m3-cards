@@ -35,6 +35,22 @@ describe("Unraid heat", () => {
   });
 });
 
+describe("Unraid sensors without a unit", () => {
+  it("reads a unit written into the state, and nothing that is not a number", () => {
+    const { cpu, hdd } = read(
+      { cpu_usage: "sensor.c", cpu_temperature: "sensor.t", hdd_free: "sensor.f" },
+      { "sensor.c": ["14.65%"], "sensor.t": ["125 °F"], "sensor.f": ["6.96 TB"] },
+    );
+    expect(cpu?.usage).toBe(14.65);
+    expect(cpu?.temperature?.celsius).toBeCloseTo(51.7, 1);
+    expect(hdd?.free).toBeCloseTo(6960);
+    for (const state of ["", "hot", "2027-01-01"]) {
+      expect(read({ cpu_temperature: "sensor.t" }, { "sensor.t": [state] }).cpu?.temperature).toBeUndefined();
+    }
+    expect(read({ cpu_temperature: "sensor.t" }, { "sensor.t": ["51.63"] }).cpu?.temperature?.celsius).toBe(51.63);
+  });
+});
+
 describe("Unraid drives", () => {
   it("reads sizes in any unit and words them in GB or TB", () => {
     expect(toGigabytes(6.95888, "TB")).toBeCloseTo(6958.88);
