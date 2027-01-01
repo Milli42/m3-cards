@@ -506,9 +506,18 @@ export const DEFAULT_ENERGY_NOTIFY_TIME = "21:00:00";
 // the tolerance bands that map that span onto "daily" / "monthly".
 
 export const DEFAULT_FLOW_RADIUS = RADIUS.card;
-export const FLOW_WATER_TOTAL_RADIUS = RADIUS.squircle32;
-export const FLOW_WATER_TOTAL_MIN_HEIGHT = HEIGHT.toggle;
-export const FLOW_WATER_TOTAL_GAP = SPACING.segmentGap;
+// The water layout's tap. Its pool holds the two totals; `BARE` is the card
+// without any, `NARROW` the one at half a phone's width.
+export const FLOW_TAP_HEIGHT = 134;
+export const FLOW_TAP_POOL = 46;
+export const FLOW_TAP_HEIGHT_BARE = 114;
+export const FLOW_TAP_POOL_BARE = 26;
+export const FLOW_TAP_HEIGHT_NARROW = 140;
+export const FLOW_TAP_POOL_NARROW = 50;
+export const FLOW_TAP_NARROW_PX = 320;
+export const FLOW_TAP_TINY_PX = 150;
+/** Share of `water_max` from which the card says "Heavy flow". */
+export const FLOW_TAP_HEAVY = 0.8;
 export const DEFAULT_FLOW_ICON = "mdi:home-lightning-bolt-outline";
 export const FLOW_NODE_PV_COLOR = PALETTE.solar;
 export const FLOW_NODE_GRID_COLOR = PALETTE.grid;

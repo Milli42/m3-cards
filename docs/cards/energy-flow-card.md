@@ -111,15 +111,19 @@ main_battery_soc_entity: sensor.ecoflow_main_battery
 extra_battery_soc_entity: sensor.ecoflow_extra_battery
 ```
 
-### Water flow gauge (Flume and similar)
+### Water (Flume and similar)
 
-Add a second M3 Energy Flow card and choose **Content → Layout → Water: flow gauge**.
+Add a second M3 Energy Flow card and choose **Content → Layout → Water: tap**.
 Under **Entities**, select Flume's **Current** water flow sensor (not its daily or
-monthly usage total). The card displays the current rate in the sensor's own units,
-with waves that move while the rate is positive and stay still at zero or when
-the sensor is unavailable. Tap the gauge to open the sensor's More info and history.
+monthly usage total). The card displays the current rate in the sensor's own units
+next to a tap. The tap is shut at zero. As the flow rises, its handle turns, the
+stream gets wider, and the water runs faster and turns from aqua to deep blue. From
+80% of `water_max` the card says "Heavy flow". Tap the reading to open the sensor's
+More info and history.
 
-To show usage under the gauge, set **Daily water usage sensor** to Flume's
+<img src="docs/images/energy-flow-water.png" alt="Energy Flow Card, layout: water. Shut, flowing and at heavy flow, then two at half width" width="400">
+
+To show usage in the pool under the tap, set **Daily water usage sensor** to Flume's
 **Current day** and **Monthly water usage sensor** to **Current month**. Use the
 period totals, not the rolling **24 hours** or **30 days** sensors. Either field
 can be left blank. Each total keeps its own unit, shows `—` if unavailable, and
@@ -135,9 +139,12 @@ water_monthly_entity: sensor.flume_current_month # optional; replace with your m
 water_max: 10 # scale maximum in the sensor's units, e.g. 10 gal/min
 ```
 
-Set **Gauge maximum** (optional, default `10`) to a useful upper end for your
-normal use. A rate above it still displays the full reading. Set `animation: "off"`
-to keep the waves still; the card also respects reduced motion. No Energy Dashboard
+Set **Full flow** (optional, default `10`) to a useful upper end for your
+normal use: the tap is fully open from there on. A rate above it still displays the
+full reading. Large numbers are shortened, for example 3,186.4 to 3,186; the sensor
+details have the exact value. At half a phone's width the card stacks its texts, and
+below about 150 px it leaves the drawing out. Set `animation: "off"`
+to keep the water still; the card also respects reduced motion. No Energy Dashboard
 setup is needed. The card updates as Home Assistant receives new sensor readings.
 
 ### Energy or power
@@ -180,11 +187,11 @@ paused) when `animation: "off"` or `prefers-reduced-motion` is active.
 | `solar_entity` / `grid_import_entity` / `grid_export_entity` / `battery_entity` | string | – | For `source: entities`; `power-station` uses only solar and grid import from this group. See [The battery](#the-battery) for the sign of `battery_entity` |
 | `grid_entity` | string | – | Only for `source: entities` — one signed grid sensor instead of the import/export pair: positive draws from the grid, negative feeds in |
 | `grid_invert` | boolean | `false` | `grid_entity` counts export as positive |
-| `layout` | `full` \| `compact` \| `power-station` \| `water` | `full` | `compact`: one row of flow nodes. `power-station`: direct sensor readings. `water`: current water flow gauge. Both direct layouts are independent of `source` |
+| `layout` | `full` \| `compact` \| `power-station` \| `water` | `full` | `compact`: one row of flow nodes. `power-station`: direct sensor readings. `water`: a tap running with the current water flow. Both direct layouts are independent of `source` |
 | `water_entity` | string | – | Current water flow rate sensor used in `water` |
 | `water_daily_entity` | string | – | Optional volume used today, shown in `water` |
 | `water_monthly_entity` | string | – | Optional volume used this month, shown in `water` |
-| `water_max` | number | `10` | Water gauge maximum, in the sensor's own units |
+| `water_max` | number | `10` | Flow at which the tap is fully open, in the sensor's own units |
 | `detail_mode` | `more_info` \| `sheet` | `more_info` | Details opened when tapping a sensor in `power-station` or `water` |
 | `show_header` | boolean | `true` for `full` only | The header with name and subtitle |
 | `battery_invert` | boolean | `false` | `battery_entity` counts charging as positive |
@@ -204,7 +211,7 @@ paused) when `animation: "off"` or `prefers-reduced-motion` is active.
 | `self_sufficiency_color` | string | `#81c784` | Self-sufficiency bar color |
 | `text_color` / `secondary_text_color` | string | theme default | Name / node labels |
 | `card_background` | string | glass/solid background | Card background |
-| `animation` | `auto` \| `on` \| `off` | `auto` | Flow-dot or water-wave animation; `auto`/`on` respect `prefers-reduced-motion` |
+| `animation` | `auto` \| `on` \| `off` | `auto` | Flow-dot or water animation; `auto`/`on` respect `prefers-reduced-motion` |
 | `glass_background` | boolean | `true` | Frosted glass background |
 | `radius` / `corners` | number / object | `28` | Corner radius, optional per corner |
 

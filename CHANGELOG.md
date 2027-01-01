@@ -8,6 +8,11 @@ Versionierung folgt [SemVer](https://semver.org/lang/de/).
 
 ### Changed
 
+- **Energy Flow** `layout: water` has a new look: a tap that opens with the
+  flow, pouring into a pool that holds today's and the month's usage. The
+  stream widens, the water speeds up and turns from aqua to deep blue, and the
+  card says "Heavy flow" from 80% of `water_max`. It is a little shorter than
+  the gauge it replaces, and uses the same options.
 - **Vehicle** has a new look for electric vehicles: a pickup with its battery
   in the floor, in a color that follows the charge from red through yellow and
   green to teal. Current runs along the cable while it charges and the wheels
