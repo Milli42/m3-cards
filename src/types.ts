@@ -692,6 +692,8 @@ export interface M3PowerSummaryCardConfig extends DetailModeConfig {
 }
 
 export type TopConsumersPeriod = "live" | "today" | "yesterday" | "week" | "month";
+/** How the Live period is drawn: tiles sized by power, or the bar and rows. */
+export type TopConsumersLook = "mosaic" | "classic";
 export type TopConsumersRestMode = "collapse" | "hide" | "show_all";
 export type TopConsumersSource = "energy" | "entities";
 
@@ -718,6 +720,8 @@ export interface M3TopConsumersCardConfig extends PricingConfig, NotifyConfigBas
   power_entities?: TopConsumerEntityConfig[];
   top_count?: number;
   rest_mode?: TopConsumersRestMode;
+  /** Only for `period: live`. Default `mosaic`. */
+  look?: TopConsumersLook;
   name_strip?: string[];
   unit_mode?: TopConsumersUnitMode;
   name?: string;

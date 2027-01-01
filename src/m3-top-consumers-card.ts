@@ -32,10 +32,17 @@ import {
   TOP_CONSUMERS_COMPACT_ROW_RADIUS,
   TOP_CONSUMERS_FLIP_DURATION_MS,
   TOP_CONSUMERS_REFRESH_MS,
+  TOP_CONSUMERS_LIVE_NAME_STRIP,
+  MOSAIC_DEFAULT_WIDTH,
+  MOSAIC_GAP,
+  MOSAIC_SELECT_MS,
+  MOSAIC_TILES,
+  MOSAIC_TINT,
+  MOSAIC_TINT_LIGHT,
   resolveCornerRadius,
   NEW_CARD_ACCENT,
 } from "./const";
-import { resolveThemeColor, buildCssVars, resolveCommonColors, tintOn, tintInk, foregroundOn, foregroundVars, fillColor} from "./shared/color-config";
+import { resolveThemeColor, buildCssVars, resolveCommonColors, tintOn, tintInk, foregroundColor, foregroundOn, foregroundVars, fillColor, mixOnSurface, onLightSurface } from "./shared/color-config";
 import { glassCardStyles, glassCardClass } from "./shared/glass-card";
 import { renderCardHeader, cardHeaderStyles } from "./shared/card-header";
 import { shouldAnimate, STANDARD_EASING } from "./shared/animation";
@@ -51,6 +58,17 @@ import { TemplatedCard } from "./shared/templated-card";
 import { openEntityDetail } from "./shared/entity-detail";
 import { liveConsumers } from "./shared/live-consumers";
 import { displayUnit } from "./shared/energy-flow-units";
+import { guessDeviceIcon } from "./shared/device-icons";
+import {
+  mosaicLayout,
+  mosaicStyles,
+  mosaicTileSize,
+  powerTone,
+  sheenSeconds,
+  steadyReadings,
+  tileShowsName,
+  type MosaicRect,
+} from "./shared/consumer-mosaic";
 import { cssValue } from "./shared/css-safe";
 
 console.info(
@@ -69,7 +87,13 @@ interface ConsumerRow {
   color: string;
   value: number;
   cost?: number;
+  /** The color was set for this device, rather than taken from the palette. */
+  ownColor?: boolean;
 }
+
+/** Keys of the two mosaic tiles that stand for no single device. */
+const UNTRACKED = "#untracked";
+const REST = "#rest";
 
 interface HistoricalConsumption {
   key: string;
@@ -126,6 +150,14 @@ export class M3TopConsumersCard extends TemplatedCard(LitElement) implements Lov
     return tintOn(this, "var(--primary-text-color)", undefined, 6);
   }
 
+  @state() private _mosaicWidth = MOSAIC_DEFAULT_WIDTH;
+  /** The tile whose share the header shows. */
+  @state() private _selected?: string;
+  private _selectTimer?: number;
+  private _steady: Map<string, number> = new Map();
+  private _mosaicEl?: Element;
+  private _mosaicObserver?: ResizeObserver;
+
   private _refreshTimer?: number;
   private _lastFetchKey?: string;
   private _fetchInFlight = false;
@@ -164,6 +196,7 @@ export class M3TopConsumersCard extends TemplatedCard(LitElement) implements Lov
   }
 
   public getCardSize(): number {
+    if (this._mosaicLook) return this._liveSummaryExpanded ? 7 : 4;
     return this._config?.period === "live" && !this._liveSummaryExpanded ? 2 : 5;
   }
 
@@ -173,6 +206,10 @@ export class M3TopConsumersCard extends TemplatedCard(LitElement) implements Lov
       rows: "auto",
       min_rows: this._config?.period === "live" ? 1 : 5,
     };
+  }
+
+  private get _mosaicLook(): boolean {
+    return this._config?.period === "live" && this._config.look !== "classic";
   }
 
   private _toggleLiveSummary(): void {
@@ -216,6 +253,9 @@ export class M3TopConsumersCard extends TemplatedCard(LitElement) implements Lov
       window.clearInterval(this._refreshTimer);
       this._refreshTimer = undefined;
     }
+    this._mosaicObserver?.disconnect();
+    this._mosaicEl = undefined;
+    this._select(undefined);
   }
 
   protected willUpdate(changed: PropertyValues): void {
@@ -228,6 +268,7 @@ export class M3TopConsumersCard extends TemplatedCard(LitElement) implements Lov
 
   protected updated(changed: PropertyValues): void {
     super.updated(changed);
+    this._observeMosaic();
     if (shouldAnimate(this._config?.animation)) {
       flipRows(this.renderRoot, this._rowRects, TOP_CONSUMERS_FLIP_DURATION_MS);
     }
@@ -310,7 +351,8 @@ export class M3TopConsumersCard extends TemplatedCard(LitElement) implements Lov
 
   private _buildRows(live?: ReturnType<typeof liveConsumers>): ConsumerRow[] {
     if (!this.hass || !this._config) return [];
-    const nameStrip = this._config.name_strip ?? DEFAULT_TOP_CONSUMERS_NAME_STRIP;
+    const nameStrip = this._config.name_strip
+      ?? (live ? [...DEFAULT_TOP_CONSUMERS_NAME_STRIP, ...TOP_CONSUMERS_LIVE_NAME_STRIP] : DEFAULT_TOP_CONSUMERS_NAME_STRIP);
     const palette = this._config.palette?.length ? this._config.palette : DEFAULT_TOP_CONSUMERS_PALETTE;
 
     const history = live ? undefined : this._currentHistory;
@@ -333,8 +375,9 @@ export class M3TopConsumersCard extends TemplatedCard(LitElement) implements Lov
           key: entry.entity,
           entity: entry.entity,
           name,
-          icon: entry.icon || state?.attributes.icon || "mdi:power-plug",
+          icon: entry.icon || state?.attributes.icon || (this._mosaicLook ? guessDeviceIcon(name) : "mdi:power-plug"),
           color,
+          ownColor: !!entry.color,
           value,
           cost: price !== undefined ? value * price : undefined,
         };
@@ -384,6 +427,19 @@ export class M3TopConsumersCard extends TemplatedCard(LitElement) implements Lov
     const live = this._config.period === "live"
       ? liveConsumers(this.hass.states, this._sourceEntities().map((e) => e.entity), this._config.power_entity)
       : undefined;
+    if (live && this._mosaicLook) {
+      const vars = buildCssVars({ "m3p-text": textColorCss, "m3p-secondary-text": secondaryTextColorCss });
+      return html`
+        <ha-card style=${`${vars} border-radius: ${radius};`}>
+          <div
+            class="card-inner mosaic-look ${glassCardClass(this._config.glass_background)} ${shouldAnimate(this._config.animation) ? "" : "no-animations"}"
+            style=${`border-radius: ${radius};${cardBackgroundCss ? ` background: ${cardBackgroundCss};` : ""}`}
+          >
+            ${this._renderMosaic(live, name)}
+          </div>
+        </ha-card>
+      `;
+    }
     const costMode = !live && this._config.unit_mode === "cost";
     const currency = this._config.currency || DEFAULT_COST_CURRENCY;
 
@@ -551,6 +607,194 @@ export class M3TopConsumersCard extends TemplatedCard(LitElement) implements Lov
     `;
   }
 
+  /** Follows the width of the tiles, which decides what fits into them. */
+  private _observeMosaic(): void {
+    const el = this.renderRoot.querySelector(".mosaic") ?? undefined;
+    if (el === this._mosaicEl) return;
+    this._mosaicObserver?.disconnect();
+    this._mosaicEl = el;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    this._mosaicObserver ??= new ResizeObserver((entries) => {
+      const width = entries[entries.length - 1].contentRect.width;
+      if (width > 0 && Math.abs(width - this._mosaicWidth) > 2) this._mosaicWidth = width;
+    });
+    this._mosaicObserver.observe(el);
+  }
+
+  private _select(key: string | undefined): void {
+    if (this._selectTimer !== undefined) window.clearTimeout(this._selectTimer);
+    this._selectTimer = undefined;
+    this._selected = key;
+    if (key !== undefined) this._selectTimer = window.setTimeout(() => this._select(undefined), MOSAIC_SELECT_MS);
+  }
+
+  /** The first tap shows a device's share in the header, the second opens it. */
+  private _tapTile(row: ConsumerRow): void {
+    if (this._selected !== row.key) return this._select(row.key);
+    this._select(undefined);
+    if (row.entity) this._moreInfo(row.entity)();
+  }
+
+  private _power(watts: number): { value: string; unit: string } {
+    const { label, divisor } = displayUnit("power", Math.round(watts));
+    const value = watts / divisor;
+    const digits = divisor === 1 ? (value < 9.95 ? 1 : 0) : value < 9.995 ? 2 : 1;
+    return {
+      value: formatNumber(this._language, value, { minimumFractionDigits: divisor === 1 ? 0 : digits, maximumFractionDigits: digits }),
+      unit: label,
+    };
+  }
+
+  private _powerText(watts: number): string {
+    const { value, unit } = this._power(watts);
+    return `${value} ${unit}`;
+  }
+
+  private _renderMosaic(live: ReturnType<typeof liveConsumers>, name: string) {
+    const devices = this._buildRows(live);
+    const rows = [...devices];
+    if (live.untracked > 0) {
+      rows.push({ key: UNTRACKED, entity: "", name: this._t("top_consumers_untracked"), icon: "mdi:dots-horizontal-circle-outline", color: "", value: live.untracked });
+    }
+    const steady = this._steady = steadyReadings(this._steady, new Map(rows.map((r) => [r.key, r.value])));
+    const bySize = (a: ConsumerRow, b: ConsumerRow) => steady.get(b.key)! - steady.get(a.key)!;
+    // What is not measured goes last, however much it is: it is not one consumer.
+    const ranked = [...devices].sort(bySize).concat(rows.slice(devices.length));
+
+    // A lone leftover gets its own tile: "1 more" would take the same room and say less.
+    const shown = ranked.length <= MOSAIC_TILES + 1 ? ranked : ranked.slice(0, MOSAIC_TILES);
+    const rest = this._config!.rest_mode === "hide" ? [] : ranked.slice(shown.length);
+    const restWatts = rest.reduce((sum, r) => sum + r.value, 0);
+    const sizes: [string, number][] = shown.map((r) => [r.key, steady.get(r.key)!]);
+    if (rest.length) sizes.push([REST, rest.reduce((sum, r) => sum + steady.get(r.key)!, 0)]);
+    const layout = mosaicLayout(sizes, this._mosaicWidth);
+
+    // Opened, the card also names the tiles that are too small to do so themselves.
+    const listed = ranked.filter((r) => {
+      const rect = layout.get(r.key);
+      return rest.includes(r) || (rect && !tileShowsName(mosaicTileSize(rect)));
+    });
+    const open = this._liveSummaryExpanded && listed.length > 0;
+
+    const trackedOnly = live.total === undefined || live.exceedsTotal;
+    const total = live.total ?? live.tracked;
+    const shareText = (r: ConsumerRow) => {
+      const percent = live.denominator > 0 ? Math.round((r.value / live.denominator) * 100) : 0;
+      return this._t(trackedOnly ? "top_consumers_share_tracked" : "top_consumers_share")
+        .replace("{n}", percent > 0 ? String(percent) : this._t("top_consumers_under_one"))
+        .replace("{name}", () => r.name);
+    };
+    const selected = rows.find((r) => r.key === this._selected);
+    const subtitle = selected
+      ? shareText(selected)
+      : rows.length === 0
+        ? this._t("top_consumers_live_empty")
+        : this._config!.subtitle || this._t("top_consumers_active").replace("{n}", String(devices.length));
+    const note = live.exceedsTotal
+      ? this._t("top_consumers_power_mismatch")
+      : this._config!.power_entity && live.total === undefined
+        ? this._t("top_consumers_home_unavailable")
+        : "";
+
+    const light = onLightSurface(this);
+    const totalTone = powerTone(total ?? 0);
+    const totalPower = total === undefined ? undefined : this._power(total);
+    const restSurface = tintOn(this, "var(--primary-text-color)", undefined, 7);
+    const vars = buildCssVars({
+      "mosaic-tone": totalTone,
+      "mosaic-ink": foregroundColor(this, totalTone),
+      "mosaic-rest": restSurface,
+      "mosaic-sheen": light ? "rgba(255, 255, 255, 0.42)" : "rgba(255, 255, 255, 0.13)",
+    });
+    const head = html`
+      <span class="mosaic-title">
+        <span class="mosaic-name">${name}</span>
+        <span class="mosaic-sub"><i class="mosaic-dot"></i><span>${subtitle}</span></span>
+      </span>
+      <span class="mosaic-total">${totalPower ? html`${totalPower.value}<small>${totalPower.unit}</small>` : "—"}</span>
+      ${listed.length ? html`<ha-icon class="mosaic-chevron ${open ? "open" : ""}" icon="mdi:chevron-down" aria-hidden="true"></ha-icon>` : nothing}
+    `;
+    const toggle = () => this._toggleLiveSummary();
+    const toggleHint = this._t(open ? "top_consumers_show_fewer" : "top_consumers_show_all");
+    const totalText = total === undefined ? "—" : this._powerText(total);
+
+    // Drawn in the order they are configured: moving an element in the page
+    // would cut off the transition that carries it to its new place.
+    const tiles = rows.filter((r) => layout.has(r.key));
+    return html`
+      ${listed.length
+        ? html`<button type="button" class="mosaic-head" style=${vars} aria-expanded=${String(open)}
+            aria-label=${`${name}, ${totalText}, ${subtitle}. ${toggleHint}`} @click=${toggle}>${head}</button>`
+        : html`<div class="mosaic-head" style=${vars}>${head}</div>`}
+      ${tiles.length === 0
+        ? nothing
+        : html`<div class="mosaic" style=${vars}>
+            ${repeat(this._inConfigOrder(tiles), (r) => r.key, (r) => this._renderTile(r, layout.get(r.key)!, steady.get(r.key)!, shareText(r), light))}
+            ${rest.length
+              ? html`<button type="button" class="tile ${mosaicTileSize(layout.get(REST)!)}"
+                  style=${`${this._tilePlace(layout.get(REST)!)} --tile-ink: var(--m3p-secondary-text); background-color: ${restSurface};`}
+                  aria-label=${`${this._t("top_consumers_more").replace("{n}", String(rest.length))}, ${this._powerText(restWatts)}. ${toggleHint}`}
+                  @click=${toggle}
+                >${this._renderTileContent("mdi:dots-grid", this._t("top_consumers_more").replace("{n}", String(rest.length)), restWatts)}</button>`
+              : nothing}
+          </div>`}
+      ${note && (open || !listed.length) ? html`<div class="mosaic-note">${note}</div>` : nothing}
+      ${open
+        ? html`<div class="mosaic-list" style=${vars}>
+            ${repeat(listed, (r) => r.key, (r) => html`<button type="button"
+              class="mosaic-row ${this._selected === r.key ? "selected" : ""}"
+              style=${`--tile-ink: ${foregroundOn(this._tileTone(r, r.value), restSurface, 3, this)};`}
+              aria-label=${`${shareText(r)}, ${this._powerText(r.value)}`}
+              @click=${() => this._tapTile(r)}
+            >${this._renderTileLabel(r.name, r.value)}</button>`)}
+          </div>`
+        : nothing}
+    `;
+  }
+
+  private _inConfigOrder(rows: ConsumerRow[]): ConsumerRow[] {
+    const order = new Map(this._sourceEntities().map((e, index) => [e.entity, index]));
+    const at = (r: ConsumerRow) => order.get(r.key) ?? order.size;
+    return [...rows].sort((a, b) => at(a) - at(b));
+  }
+
+  private _tileTone(row: ConsumerRow, watts: number): string {
+    if (row.key === UNTRACKED) return "var(--primary-text-color)";
+    return (row.ownColor ? cssValue(row.color) : undefined) ?? powerTone(watts);
+  }
+
+  /** Left and width are shares of the card, so the tiles fill it while it is resized. */
+  private _tilePlace({ x, y, w, h }: MosaicRect): string {
+    const full = this._mosaicWidth + MOSAIC_GAP;
+    const share = (px: number) => `calc((100% + ${MOSAIC_GAP}px) * ${(px / full).toFixed(4)}`;
+    return `left: ${share(x)}); top: ${y.toFixed(1)}px; width: ${share(w + MOSAIC_GAP)} - ${MOSAIC_GAP}px); height: ${h.toFixed(1)}px;`;
+  }
+
+  private _renderTile(row: ConsumerRow, rect: MosaicRect, steadyWatts: number, share: string, light: boolean) {
+    const tone = this._tileTone(row, steadyWatts);
+    const untracked = row.key === UNTRACKED;
+    const surface = untracked ? tintOn(this, tone, undefined, 7) : mixOnSurface(this, tone, light ? MOSAIC_TINT_LIGHT : MOSAIC_TINT);
+    const style = `${this._tilePlace(rect)} background-color: ${surface}; `
+      + `--tile-ink: ${foregroundOn(tone, surface, 3, this)}; --tile-sheen: ${sheenSeconds(steadyWatts)}s;`;
+    return html`<button
+      type="button"
+      class="tile ${mosaicTileSize(rect)} ${untracked ? "" : "live"} ${this._selected === row.key ? "selected" : ""}"
+      style=${style}
+      title=${row.name}
+      aria-label=${`${share}, ${this._powerText(row.value)}`}
+      @click=${() => this._tapTile(row)}
+    >${this._renderTileContent(row.icon, row.name, row.value)}</button>`;
+  }
+
+  private _renderTileContent(icon: string, name: string, watts: number) {
+    return html`<ha-icon icon=${icon}></ha-icon><span class="tile-label">${this._renderTileLabel(name, watts)}</span>`;
+  }
+
+  private _renderTileLabel(name: string, watts: number) {
+    const { value, unit } = this._power(watts);
+    return html`<span class="tile-name">${name}</span><span class="tile-power">${value}<small>${unit}</small></span>`;
+  }
+
   private _renderLiveGauge(live: ReturnType<typeof liveConsumers>, rows: ConsumerRow[], showNote: boolean) {
     const note = live.untracked > 0
       ? this._t("top_consumers_untracked_power").replace("{power}", this._formatValue(live.untracked))
@@ -639,6 +883,7 @@ export class M3TopConsumersCard extends TemplatedCard(LitElement) implements Lov
   static styles = [
     glassCardStyles,
     cardHeaderStyles,
+    mosaicStyles,
     css`
       .total-value {
         flex-shrink: 0;

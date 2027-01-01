@@ -15,6 +15,13 @@ Versionierung folgt [SemVer](https://semver.org/lang/de/).
   the lock is a button that asks before it unlocks. The card is shorter than
   before while charging. Set `look: classic` for the old look; `fuel` and
   `hybrid` keep it.
+- **Top Consumers** has a new look for the Live period: a mosaic with one tile
+  per device, sized and colored by the power it draws, that rearranges itself as
+  things switch on and off. Tap a tile for its share of the house and again for
+  its details. Set `look: classic` for the bar and rows. Today, Yesterday, Week
+  and Month look as before.
+- **Top Consumers** drops " Power Minute Average" and " Power" from device names
+  in Live, which is what the Emporia Vue integration appends to them.
 - **Lights, Blinds and Switches Overview** share a new, more
   compact look made for phones. The header is one line with a rolling count,
   and tiles fill up to what they stand for: a wave at the room's brightness,

@@ -1,9 +1,16 @@
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { HomeAssistant, M3TopConsumersCardConfig } from "./types";
 
 function values(value: unknown): unknown[] {
   if (Array.isArray(value)) return value.flatMap(values);
-  if (value && typeof value === "object" && "values" in value) return values(value.values);
+  if (value && typeof value === "object" && "values" in value) {
+    // repeat(items, key, template) keeps its rows in a function until it is drawn.
+    const parts = value.values;
+    if ("_$litDirective$" in value && Array.isArray(parts) && Array.isArray(parts[0]) && typeof parts[2] === "function") {
+      return parts[0].flatMap((item: unknown) => values(parts[2](item)));
+    }
+    return values(parts);
+  }
   return [value];
 }
 
@@ -118,18 +125,30 @@ it("retries a cancelled tariff lookup when returning to the same historical sett
   await vi.waitFor(() => expect(card.renderedValues()).toContain("€1.50"));
 });
 
-it("starts Live in a compact summary with the total and active device count", async () => {
+async function live(powers: Record<string, number>, home?: number, options?: Partial<M3TopConsumersCardConfig>) {
   const { card, requests } = await setup("sensor.meter");
-  const powers = { heater: 250, pc: 175, oven: 100, fridge: 75, idle: 0, export: -10 };
-  const states = Object.fromEntries(Object.entries({ ...powers, whole_home: 650 }).map(([id, watts]) => [
-    `sensor.${id}`,
-    { entity_id: `sensor.${id}`, state: String(watts), attributes: { unit_of_measurement: "W" }, last_changed: "", last_updated: "" },
-  ]));
-  card.hass = { ...card.hass!, states };
+  const power = (readings: Record<string, number>) => {
+    card.hass = {
+      ...card.hass!,
+      states: Object.fromEntries(Object.entries({ ...readings, ...(home === undefined ? {} : { whole_home: home }) }).map(([id, watts]) => [
+        `sensor.${id}`,
+        { entity_id: `sensor.${id}`, state: String(watts), attributes: { unit_of_measurement: "W" }, last_changed: "", last_updated: "" },
+      ])),
+    };
+  };
+  power(powers);
   card.setPeriod("live", {
     power_entities: Object.keys(powers).map((id) => ({ entity: `sensor.${id}` })),
-    power_entity: "sensor.whole_home",
+    power_entity: home === undefined ? undefined : "sensor.whole_home",
+    ...options,
   });
+  return { card, requests, power };
+}
+
+const POWERS = { heater: 250, pc: 175, oven: 100, fridge: 75, idle: 0, export: -10 };
+
+it("starts classic Live in a compact summary with the total and active device count", async () => {
+  const { card, requests } = await live(POWERS, 650, { look: "classic" });
 
   const summary = card.renderedValues();
   expect(summary).toContain("Live · 4 devices");
@@ -139,4 +158,61 @@ it("starts Live in a compact summary with the total and active device count", as
   expect(card.getCardSize()).toBeLessThan(5);
   expect(card.getGridOptions().min_rows).toBe(1);
   expect(requests).toHaveLength(0);
+});
+
+describe("Live as a mosaic", () => {
+  const tile = (values: unknown[], name: string) => values.filter((v) => v === `sensor.${name}`).length > 0;
+
+  it("gives every device and the untracked rest a tile while they fit", async () => {
+    const { card, requests } = await live(POWERS, 650);
+    const values = card.renderedValues();
+    expect(values).toContain("4 drawing power now");
+    for (const name of ["heater", "pc", "oven", "fridge"]) expect(tile(values, name)).toBe(true);
+    expect(tile(values, "idle")).toBe(false);
+    expect(values).toContain("Untracked, 8% of the house, 50 W");
+    expect(values.some((v) => String(v).endsWith(" more"))).toBe(false);
+    expect(requests).toHaveLength(0);
+  });
+
+  it("folds what is left after the five largest into one tile", async () => {
+    const { card } = await live({ a: 10, b: 900, c: 800, d: 700, e: 600, f: 500, g: 20 });
+    const values = card.renderedValues();
+    expect(values).toContain("2 more");
+    expect(values).toContain("2 more, 30 W. Show all");
+    expect(tile(values, "a")).toBe(false);
+    expect(tile(values, "f")).toBe(true);
+    // Without a whole-home sensor a share can only be one of what is measured.
+    expect(values.some((v) => String(v).includes("% of tracked power"))).toBe(true);
+    expect(values.some((v) => String(v).includes("of the house"))).toBe(false);
+  });
+
+  it("leaves the small ones out when the rest is hidden", async () => {
+    const { card } = await live({ a: 10, b: 900, c: 800, d: 700, e: 600, f: 500, g: 20 }, undefined, { rest_mode: "hide" });
+    expect(card.renderedValues().some((v) => String(v).endsWith(" more"))).toBe(false);
+  });
+
+  it("shows new readings at once but holds the tiles still until power really moves", async () => {
+    const { card, power } = await live({ a: 1000, b: 500 });
+    const places = () => card.renderedValues().filter((v) => String(v).startsWith("left:")).map((v) => String(v).split(" background")[0]);
+    const before = places();
+    expect(before).toHaveLength(2);
+    power({ a: 1050, b: 480 });
+    expect(card.renderedValues()).toContain("480");
+    expect(places()).toEqual(before);
+    power({ a: 1000, b: 1500 });
+    expect(places()).not.toEqual(before);
+  });
+
+  it("says so when nothing is drawing power", async () => {
+    const { card } = await live({ a: 0 });
+    expect(card.renderedValues()).toContain("No active devices");
+  });
+
+  it("drops what an energy monitor adds to a circuit's name, and finds it an icon", async () => {
+    const { card } = await live({ x: 2000 });
+    card.hass!.states["sensor.x"].attributes.friendly_name = "Heat Pump Power Minute Average";
+    const values = card.renderedValues();
+    expect(values).toContain("Heat Pump");
+    expect(values).toContain("mdi:heat-pump");
+  });
 });

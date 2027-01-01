@@ -625,6 +625,19 @@ export const DEFAULT_TOP_CONSUMERS_PALETTE = [
   "#dce775",
 ];
 
+/** What energy monitors such as the Emporia Vue append to a circuit's name. */
+export const TOP_CONSUMERS_LIVE_NAME_STRIP = [" Power Minute Average$", " (Power|Leistung)$"];
+/** The mosaic look of the Live period: its tiles, and how strongly power colors them. */
+export const MOSAIC_HEIGHT = 148;
+export const MOSAIC_GAP = 4;
+export const MOSAIC_TILES = 5;
+export const MOSAIC_TINT = 36;
+export const MOSAIC_TINT_LIGHT = 44;
+/** Width the tiles are laid out for until the card has been measured. */
+export const MOSAIC_DEFAULT_WIDTH = 351;
+/** How long a tapped tile's share stays in the header. */
+export const MOSAIC_SELECT_MS = 8000;
+
 export const DEFAULT_COST_RADIUS = RADIUS.card;
 export const DEFAULT_COST_ICON = "mdi:cash-multiple";
 export const DEFAULT_COST_ACCENT = PALETTE.solar;
