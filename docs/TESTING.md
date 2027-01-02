@@ -419,6 +419,8 @@ implementiert sind. Ein Fehlschlag hier betrifft potenziell alle Karten gleichze
 | Kamera-Entität ohne WebRTC Camera | Integration WebRTC Camera fehlt, `cameras: [camera.x]` | Livebild über den Player von Home Assistant, Schwenken und Zoom einer Reolink-Kamera erscheinen von selbst |
 | Kein Bild | Entität falsch geschrieben, Kamera `unavailable`, `url` ohne WebRTC Camera | Der Grund steht im Bild |
 | Zwei Kameras | Knopf mit zwei Kameras, kleines Bild antippen | Bilder tauschen ohne neuen Ladevorgang |
+| Bild vergrößern | Kamera über den Player von Home Assistant: zwei Finger, Doppeltipp, ziehen, Trackpad | Zoom folgt den Fingern, Doppeltipp zurück zur Grundansicht, Seite scrollt senkrecht weiter, solange nicht vergrößert ist |
+| 180°-Kamera | Breites Bild, seitlich ziehen, verkleinern, neu laden | Balken zeigt den Ausschnitt, ganzes Bild erreichbar, Ausschnitt bleibt gemerkt |
 | Schließen | Den gewählten Knopf noch einmal antippen | Blende schließt, keine Verbindung mehr, „… öffnen" in der Mitte |
 | Schwenken | Richtungstaste halten und loslassen, auch neben der Taste | Kamera stoppt beim Loslassen |
 | Bild aufnehmen | iPhone-App, Android-App und Browser | Teilen-Menü auf dem Telefon, sonst Download |

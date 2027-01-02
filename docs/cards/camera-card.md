@@ -20,6 +20,12 @@ chosen button again to close its cameras.
 **Two cameras behind one button** share the picture: one large, one in the
 corner. Tap the small one to swap them, without reconnecting.
 
+**Pinch to zoom, drag to look around,** double tap to zoom in and back. A wide
+picture, such as that of a 180° camera, fills the frame, and a small bar shows
+which part of it you see. Pinch it smaller for the whole picture. Each device
+remembers the view of each camera. Cameras that the WebRTC Camera integration
+plays zoom the way that integration does.
+
 **The controls stay out of the way** until you tap the button with the arrows:
 pan, tilt, zoom and home, sound, full screen, and your own shortcuts. The
 button on the picture takes a snapshot.
@@ -62,6 +68,11 @@ groups:
 
 **Pan, tilt and zoom** show up by themselves when the camera's device has such
 buttons, as Reolink cameras do. Zoom also works through the camera's zoom slider.
+For a camera without a zoom of its own, the zoom buttons enlarge the picture.
+
+**Zooming in looks blurry?** Reolink cameras start with their small "Fluent"
+stream. The "Clear" one is sharper but heavier: enable its camera entity on the
+device's page, then use it here. Not every browser plays it.
 
 ### From a WebRTC Camera card
 

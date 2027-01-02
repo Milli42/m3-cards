@@ -1096,6 +1096,13 @@ export const CAMERA_LOST_MS = 20000;
 /** How long to wait for a player before saying that it is missing. */
 export const CAMERA_PLAYER_MS = 10000;
 export const CAMERA_TOAST_MS = 1800;
+export const CAMERA_ZOOM_MAX = 8;
+/** One press of a zoom button, and a double tap. */
+export const CAMERA_ZOOM_STEP = 1.5;
+export const CAMERA_ZOOM_TAP = 2.5;
+/** Two taps within this time and distance are a double tap. */
+export const CAMERA_TAP_MS = 300;
+export const CAMERA_TAP_PX = 24;
 
 // ---- M3 Unraid Card -------------------------------------------------
 export const DEFAULT_UNRAID_RADIUS = RADIUS.card;
