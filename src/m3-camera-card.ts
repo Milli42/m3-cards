@@ -17,7 +17,11 @@ import {
   CAMERA_FIRST_LOOK_MS,
   CAMERA_LOOK_MS,
   CAMERA_SHUTTER_MS,
+  CAMERA_TAP_MS,
+  CAMERA_TAP_PX,
   CAMERA_TOAST_MS,
+  CAMERA_ZOOM_STEP,
+  CAMERA_ZOOM_TAP,
   CARD_VERSION,
   DEFAULT_CAMERA_RADIUS,
   resolveCornerRadius,
@@ -62,6 +66,7 @@ import {
   whenPlayerDefined,
   type PlayerElement,
 } from "./shared/camera-player";
+import { coverOf, dragged, keepIn, loadView, saveView, viewTransform, wholeZoom, zoomedAt, type Cover, type View } from "./shared/camera-view";
 import { buildCssVars, foregroundColor, foregroundOn, mixOnSurface, resolveCommonColors, resolveThemeColor } from "./shared/color-config";
 import { openEntityDetail } from "./shared/entity-detail";
 import { glassCardClass, glassCardStyles } from "./shared/glass-card";
@@ -85,10 +90,21 @@ interface Feed {
   /** An empty element while there is no player to show it. */
   player: PlayerElement;
   kind: CameraPlayer;
+  /** What part of the picture is on show, for a player that cannot zoom by itself. */
+  view?: View;
+  /** Width by height of the picture, once it is known. */
+  shape?: number;
   /** Why there is no picture, where that is known. */
   problem?: string;
   /** What to show until the first picture comes. */
   still?: string;
+  gestures?: {
+    down: (e: PointerEvent) => void;
+    move: (e: PointerEvent) => void;
+    up: (e: PointerEvent) => void;
+    pinch: EventListenerObject & { passive: boolean };
+    touch: { handleEvent: (e: TouchEvent) => void; passive: boolean };
+  };
   /** Pictures counted so far, and the video they were counted on. */
   frames: number;
   counted?: HTMLVideoElement;
@@ -153,6 +169,11 @@ export class M3CameraCard extends TemplatedCard(LitElement) implements LovelaceC
   /** The last picture of each camera, shown until it is live again. */
   private _stills = new Map<string, string>();
   private _held?: { ptz: CameraPtzConfig; name: PtzName; since: number };
+  /** Fingers on the picture, and where they are. */
+  private _touches = new Map<number, { x: number; y: number }>();
+  private _tap?: { x: number; y: number; at: number; moved: boolean };
+  private _lastTap?: { x: number; y: number; at: number };
+  private _pinched?: number;
   private _onscreen = true;
   private _watcher?: IntersectionObserver;
   private _lookTimer?: ReturnType<typeof setInterval>;
@@ -236,6 +257,7 @@ export class M3CameraCard extends TemplatedCard(LitElement) implements LovelaceC
 
   protected updated(): void {
     if (!this._watched) this._watch();
+    for (const feed of this._pool) this._place(feed);
   }
 
   private _watched?: Element;
@@ -321,6 +343,7 @@ export class M3CameraCard extends TemplatedCard(LitElement) implements LovelaceC
         camera,
         player,
         kind,
+        view: kind === "ha" ? loadView(this._stillKey(camera)) : undefined,
         still: this._still(camera),
         frames: 0,
         health: { at: Date.now(), seen: false },
@@ -409,6 +432,12 @@ export class M3CameraCard extends TemplatedCard(LitElement) implements LovelaceC
       this._count(feed);
       fitPlayer(feed.player, this._fit);
       this._judge(feed);
+      const picture = feed.kind === "ha" ? this._picture(feed) : undefined;
+      const shape = picture && picture.width / picture.height;
+      if (shape && shape !== feed.shape) {
+        feed.shape = shape;
+        changed = true;
+      }
       changed ||= status !== feed.status || problem !== feed.problem || health.seen !== feed.health.seen;
     }
     if (changed) this.requestUpdate();
@@ -493,6 +522,146 @@ export class M3CameraCard extends TemplatedCard(LitElement) implements LovelaceC
     for (const { player } of this._feeds) setMuted(player, true);
     this._main = index;
     this._controls = false;
+  }
+
+  // ---- zooming and looking around -----------------------------------------------------
+
+  // The WebRTC Camera card zooms by itself. This is for Home Assistant's player.
+
+  private _cover(feed: Feed): Cover | undefined {
+    const stage = this._watched;
+    return feed.shape && stage?.clientHeight ? coverOf(feed.shape, stage.clientWidth / stage.clientHeight) : undefined;
+  }
+
+  private _startView(cover: Cover): View {
+    return { x: 0.5, y: 0.5, zoom: this._fit === "contain" ? wholeZoom(cover) : 1 };
+  }
+
+  /** Lays the picture out. Not part of the template, because a finger moves it many times a second. */
+  private _place(feed: Feed): void {
+    const box = feed.player.parentElement;
+    const cover = feed.kind === "ha" ? this._cover(feed) : undefined;
+    if (!box || !cover) return;
+    const view = keepIn(feed.view ?? this._startView(cover), cover);
+    const across = cover.w * view.zoom;
+    const down = cover.h * view.zoom;
+    box.style.width = `${cover.w * 100}%`;
+    box.style.height = `${cover.h * 100}%`;
+    box.style.transform = viewTransform(view, cover);
+    // What the picture cannot use for itself still scrolls the page.
+    box.style.touchAction = down > 1.01 ? "none" : across > 1.01 ? "pan-y" : "pan-x pan-y";
+    const where = box.parentElement?.querySelector<HTMLElement>(".where");
+    where?.style.setProperty("--part", String(Math.min(1, 1 / across)));
+    where?.style.setProperty("--from", String(Math.max(0, view.x - 0.5 / across)));
+    where?.classList.toggle("on", across > 1.01);
+  }
+
+  private _show(feed: Feed, change: (view: View, cover: Cover) => View, smooth = false): void {
+    const cover = this._cover(feed);
+    if (!cover) return;
+    feed.player.parentElement?.classList.toggle("smooth", smooth);
+    feed.view = change(keepIn(feed.view ?? this._startView(cover), cover), cover);
+    this._place(feed);
+    if (smooth) this._keepView(feed);
+  }
+
+  private _keepView(feed: Feed): void {
+    const cover = this._cover(feed);
+    if (!cover || !feed.view) return;
+    const start = this._startView(cover);
+    const same = (["x", "y", "zoom"] as const).every((k) => Math.abs(feed.view![k] - start[k]) < 0.01);
+    saveView(this._stillKey(feed.camera), same ? undefined : feed.view);
+  }
+
+  private _zoomBy(feed: Feed, factor: number): void {
+    this._show(feed, (view, cover) => zoomedAt(view, cover, view.zoom * factor), true);
+  }
+
+  private _point(e: { clientX: number; clientY: number }): { x: number; y: number } {
+    const frame = this._watched!.getBoundingClientRect();
+    return { x: (e.clientX - frame.left) / frame.width, y: (e.clientY - frame.top) / frame.height };
+  }
+
+  private _down(feed: Feed, e: PointerEvent): void {
+    if (e.button !== 0 || !this._cover(feed)) return;
+    (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
+    this._touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    this._tap = { x: e.clientX, y: e.clientY, at: Date.now(), moved: this._touches.size > 1 };
+  }
+
+  private _drag(feed: Feed, e: PointerEvent): void {
+    const before = this._touches.get(e.pointerId);
+    if (!before) return;
+    const old = [...this._touches.values()];
+    this._touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const now = [...this._touches.values()];
+    if (this._tap && Math.hypot(e.clientX - this._tap.x, e.clientY - this._tap.y) > CAMERA_TAP_PX / 3) this._tap.moved = true;
+    const middle = (points: typeof now) => ({
+      clientX: points.reduce((sum, p) => sum + p.x, 0) / points.length,
+      clientY: points.reduce((sum, p) => sum + p.y, 0) / points.length,
+    });
+    const [from, to] = [this._point(middle(old)), this._point(middle(now))];
+    const apart = (points: typeof now) => Math.hypot(points[0].x - points[1].x, points[0].y - points[1].y);
+    this._show(feed, (view, cover) => {
+      const moved = dragged(view, cover, to.x - from.x, to.y - from.y);
+      return now.length < 2 ? moved : zoomedAt(moved, cover, (moved.zoom * apart(now)) / Math.max(1, apart(old)), to.x, to.y);
+    });
+  }
+
+  private _up(feed: Feed, e: PointerEvent): void {
+    if (!this._touches.delete(e.pointerId)) return;
+    this._keepView(feed);
+    const tap = this._tap;
+    if (this._touches.size || !tap) return;
+    this._tap = undefined;
+    const last = this._lastTap;
+    this._lastTap = undefined;
+    if (e.type !== "pointerup" || tap.moved || Date.now() - tap.at > CAMERA_TAP_MS) return;
+    if (!last || tap.at - last.at > CAMERA_TAP_MS || Math.hypot(tap.x - last.x, tap.y - last.y) > CAMERA_TAP_PX) {
+      this._lastTap = tap;
+      return;
+    }
+    const at = this._point({ clientX: tap.x, clientY: tap.y });
+    this._show(
+      feed,
+      (view, cover) => {
+        const start = this._startView(cover);
+        return Math.abs(view.zoom - start.zoom) < 0.01 ? zoomedAt(view, cover, CAMERA_ZOOM_TAP, at.x, at.y) : start;
+      },
+      true,
+    );
+  }
+
+  /** Two fingers are for the picture, not for the page. An iPhone asks for this on top of `touch-action`. */
+  private _ownTouch = (e: TouchEvent): void => {
+    if (e.touches.length > 1 && e.cancelable) e.preventDefault();
+  };
+
+  /** A trackpad pinch: a wheel with Ctrl in most browsers, a gesture in Safari. */
+  private _pinch(feed: Feed, e: WheelEvent | (UIEvent & { scale: number; clientX: number; clientY: number })): void {
+    const wheel = e instanceof WheelEvent;
+    if (wheel && !e.ctrlKey) return;
+    e.preventDefault();
+    // On a touch screen the fingers are followed one by one.
+    if (this._touches.size > 1 || !this._cover(feed)) return;
+    const scale = wheel ? 1 : e.scale;
+    const factor = wheel ? Math.exp(-e.deltaY / 100) : scale / (e.type === "gesturestart" ? scale : (this._pinched ?? scale));
+    this._pinched = scale;
+    const at = this._point(e);
+    this._show(feed, (view, cover) => zoomedAt(view, cover, view.zoom * factor, at.x, at.y));
+    this._keepView(feed);
+  }
+
+  /** What the picture listens to. One set for each feed, so that a render does not swap the listeners. */
+  private _gestures(feed: Feed) {
+    const pinch = { handleEvent: (e: Event) => this._pinch(feed, e as WheelEvent), passive: false };
+    return (feed.gestures ??= {
+      down: (e: PointerEvent) => this._down(feed, e),
+      move: (e: PointerEvent) => this._drag(feed, e),
+      up: (e: PointerEvent) => this._up(feed, e),
+      pinch,
+      touch: { handleEvent: this._ownTouch, passive: false },
+    });
   }
 
   // ---- controls ---------------------------------------------------------------------
@@ -632,7 +801,7 @@ export class M3CameraCard extends TemplatedCard(LitElement) implements LovelaceC
       style=${large ? nothing : `--slot: ${slot}`}
       ?inert=${ahead}
     >
-      <div class="player">${feed.player}</div>
+      ${feed.kind === "ha" ? this._renderZoomable(feed) : html`<div class="player">${feed.player}</div>`}
       ${feed.still ? html`<img class="still" src=${feed.still} alt="" @error=${(e: Event) => ((e.target as HTMLElement).hidden = true)} />` : nothing}
       ${large && feed.problem ? html`<div class="problem"><span class="glassy">${feed.problem}</span></div>` : nothing}
       <span class="tag glassy" role=${large && !ahead ? "status" : nothing}
@@ -642,16 +811,47 @@ export class M3CameraCard extends TemplatedCard(LitElement) implements LovelaceC
     </div>`;
   }
 
+  private _renderZoomable(feed: Feed) {
+    const on = this._gestures(feed);
+    return html`<div
+        class="player zoomable"
+        @pointerdown=${on.down}
+        @pointermove=${on.move}
+        @pointerup=${on.up}
+        @pointercancel=${on.up}
+        @touchstart=${on.touch}
+        @touchmove=${on.touch}
+        @wheel=${on.pinch}
+        @gesturestart=${on.pinch}
+        @gesturechange=${on.pinch}
+      >
+        ${feed.player}
+      </div>
+      <i class="where"></i>`;
+  }
+
   private _renderControls(feed: Feed) {
     const { camera } = feed;
     const ptz = cameraPtz(camera, this.hass);
     const moves = PTZ_MOVES.some((name) => canMove(ptz, name));
     const zooms = PTZ_ZOOMS.some((name) => canMove(ptz, name));
+    // A camera that cannot zoom by itself still has a picture that can be enlarged.
+    const enlarge = !zooms && feed.kind === "ha" && !!feed.shape;
+    const button = (name: "zoom_in" | "zoom_out", factor: number) =>
+      html`<button class="round" aria-label=${this._t(`camera_${name}`)} @click=${() => this._zoomBy(feed, factor)}>
+        <ha-icon icon=${ICONS[name]}></ha-icon>
+      </button>`;
     return html`<div class="move ${this._controls ? "open" : ""}">
       ${moves ? html`<div class="pad glassy">${PTZ_MOVES.map((name) => this._move(camera, name))}${this._move(camera, "home")}</div>` : nothing}
       ${
-        zooms || (!moves && canMove(ptz, "home"))
-          ? html`<div class="zoom glassy">${PTZ_ZOOMS.map((name) => this._move(camera, name))}${moves ? nothing : this._move(camera, "home")}</div>`
+        zooms || enlarge || (!moves && canMove(ptz, "home"))
+          ? html`<div class="zoom glassy">
+              ${
+                enlarge
+                  ? html`${button("zoom_in", CAMERA_ZOOM_STEP)}${button("zoom_out", 1 / CAMERA_ZOOM_STEP)}`
+                  : PTZ_ZOOMS.map((name) => this._move(camera, name))
+              }${moves ? nothing : this._move(camera, "home")}
+            </div>`
           : nothing
       }
     </div>`;
@@ -768,7 +968,9 @@ export class M3CameraCard extends TemplatedCard(LitElement) implements LovelaceC
                         this._controls = !this._controls;
                       }}
                     >
-                      <ha-icon icon=${this._controls ? "mdi:close" : movable ? "mdi:arrow-all" : "mdi:dots-horizontal"}></ha-icon>
+                      <ha-icon
+                        icon=${this._controls ? "mdi:close" : movable ? "mdi:arrow-all" : feed?.kind === "ha" ? "mdi:magnify-plus-outline" : "mdi:dots-horizontal"}
+                      ></ha-icon>
                     </button>
                   </div>
                 `
@@ -904,6 +1106,52 @@ export class M3CameraCard extends TemplatedCard(LitElement) implements LovelaceC
         display: block;
         width: 100%;
         height: 100%;
+      }
+
+      .zoomable {
+        transform-origin: 0 0;
+        overflow: hidden;
+        cursor: grab;
+        -webkit-user-select: none;
+        user-select: none;
+        -webkit-touch-callout: none;
+      }
+
+      .zoomable > * {
+        pointer-events: none;
+      }
+
+      .zoomable.smooth {
+        transition: transform 0.25s cubic-bezier(0.3, 0, 0.2, 1);
+      }
+
+      /* Which part of the picture's width is on show. */
+      .where {
+        position: absolute;
+        left: 50%;
+        bottom: 7px;
+        width: 64px;
+        height: 4px;
+        margin-left: -32px;
+        border-radius: 2px;
+        background: rgba(16, 18, 22, 0.6);
+        overflow: hidden;
+        opacity: 0;
+        transition: opacity 0.2s;
+        pointer-events: none;
+      }
+
+      .large.seen .where.on {
+        opacity: 1;
+      }
+
+      .where::after {
+        content: "";
+        position: absolute;
+        inset: 0 auto 0 calc(var(--from, 0) * 100%);
+        width: calc(var(--part, 1) * 100%);
+        border-radius: 2px;
+        background: #fff;
       }
 
       .still {

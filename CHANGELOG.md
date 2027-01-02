@@ -46,6 +46,10 @@ Versionierung folgt [SemVer](https://semver.org/lang/de/).
 
 ### Added
 
+- **Camera** zooms into the picture of any camera entity: pinch, double tap or the
+  zoom buttons, and drag to look around. A wide picture, such as that of a 180°
+  camera, can be dragged to its edges or shown whole. Each device remembers the
+  view of each camera.
 - **Camera** is a new card: cameras behind buttons, where each button opens one
   or more and only those are loaded. A shutter closes and opens between them, a
   second camera sits in the corner until you tap it, and pan, tilt and zoom stay
